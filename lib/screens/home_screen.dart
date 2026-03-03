@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
+import 'create_group_screen.dart';
 import 'chat_list_tab.dart';
 import 'ai_chat_tab.dart';
 import 'profile_screen.dart';
@@ -84,7 +85,11 @@ class _HomeScreenState extends State<HomeScreen> {
             left: 20,
             right: 20,
             bottom: 30,
-            child: _buildBottomNav(),
+            child: AppTheme.glassCard(
+              borderRadius: BorderRadius.circular(32),
+              opacity: 0.12,
+              child: _buildBottomNav(),
+            ),
           ),
         ],
       ),
@@ -131,6 +136,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (_currentIndex == 1)
                     _headerIcon(Icons.cleaning_services_rounded,
                         onTap: _showClearChatDialog),
+                  if (_currentIndex == 0)
+                    _headerIcon(Icons.group_add_rounded, onTap: () {
+                      HapticFeedback.mediumImpact();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => const CreateGroupScreen()),
+                      );
+                    }),
                   const SizedBox(width: 12),
                   GestureDetector(
                     onTap: () => _onNavTap(2),
@@ -285,62 +299,58 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildBottomNav() {
-    return AppTheme.glassCard(
-      borderRadius: BorderRadius.circular(30),
-      opacity: 0.1,
-      child: Container(
-        height: 70,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // Sliding Indicator
-            AnimatedAlign(
-              duration: const Duration(milliseconds: 350),
-              curve: Curves.easeOutBack,
-              alignment: Alignment(
-                _currentIndex == 0
-                    ? -0.8
-                    : _currentIndex == 1
-                        ? 0
-                        : 0.8,
-                0,
-              ),
-              child: Container(
-                width: MediaQuery.of(context).size.width * 0.22,
-                height: 45,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      AppTheme.accentIndigo.withOpacity(0.4),
-                      AppTheme.accentCyan.withOpacity(0.2),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppTheme.accentIndigo.withOpacity(0.2),
-                      blurRadius: 15,
-                      spreadRadius: 2,
-                    ),
+    return Container(
+      height: 70,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // Sliding Indicator
+          AnimatedAlign(
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOutBack,
+            alignment: Alignment(
+              _currentIndex == 0
+                  ? -0.8
+                  : _currentIndex == 1
+                      ? 0
+                      : 0.8,
+              0,
+            ),
+            child: Container(
+              width: MediaQuery.of(context).size.width * 0.22,
+              height: 45,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    AppTheme.accentIndigo.withOpacity(0.4),
+                    AppTheme.accentCyan.withOpacity(0.2),
                   ],
                 ),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppTheme.accentIndigo.withOpacity(0.2),
+                    blurRadius: 15,
+                    spreadRadius: 2,
+                  ),
+                ],
               ),
             ),
-            // Icons
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _navItem(0, Icons.chat_bubble_outline_rounded,
-                    Icons.chat_bubble_rounded, 'Chats'),
-                _navItem(1, Icons.auto_awesome_outlined,
-                    Icons.auto_awesome_rounded, 'AI'),
-                _navItem(2, Icons.person_outline_rounded, Icons.person_rounded,
-                    'Profile'),
-              ],
-            ),
-          ],
-        ),
+          ),
+          // Icons
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              _navItem(0, Icons.chat_bubble_outline_rounded,
+                  Icons.chat_bubble_rounded, 'Chats'),
+              _navItem(1, Icons.auto_awesome_outlined,
+                  Icons.auto_awesome_rounded, 'AI'),
+              _navItem(2, Icons.person_outline_rounded, Icons.person_rounded,
+                  'Profile'),
+            ],
+          ),
+        ],
       ),
     ).animate().slideY(begin: 1, duration: 800.ms, curve: Curves.easeOutQuart);
   }

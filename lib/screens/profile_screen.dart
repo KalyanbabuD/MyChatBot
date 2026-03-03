@@ -296,18 +296,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 onTap: () {
                                   final image =
                                       getProfileImage(_userData?.photoUrl);
-                                  if (image != null) {
-                                    HapticFeedback.lightImpact();
-                                    _showFullScreenImage(
-                                      image,
-                                      title: _userData?.displayName ??
-                                          'Profile Picture',
-                                      heroTag: 'profile_hero',
-                                    );
-                                  }
+                                  HapticFeedback.lightImpact();
+                                  _showFullScreenImage(
+                                    image!,
+                                    title: _userData?.displayName ??
+                                        'Profile Picture',
+                                    heroTag: 'profile_image_viewer',
+                                  );
                                 },
                                 child: Hero(
-                                  tag: 'profile_hero',
+                                  tag: 'profile_image_viewer',
                                   child: CircleAvatar(
                                     radius: 80,
                                     backgroundColor: AppTheme.surface,

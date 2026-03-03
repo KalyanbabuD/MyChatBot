@@ -5,12 +5,15 @@ class AppUser {
   final String? photoUrl;
   final String? about;
 
+  final bool isOnline;
+
   AppUser({
     required this.uid,
     required this.email,
     required this.displayName,
     this.photoUrl,
     this.about,
+    this.isOnline = false,
   });
 
   Map<String, dynamic> toMap() {
@@ -20,6 +23,7 @@ class AppUser {
       'displayName': displayName,
       'photoUrl': photoUrl,
       'about': about,
+      'isOnline': isOnline,
     };
   }
 
@@ -30,6 +34,7 @@ class AppUser {
       displayName: map['displayName'] ?? '',
       photoUrl: map['photoUrl'],
       about: map['about'],
+      isOnline: map['isOnline'] ?? false,
     );
   }
 }

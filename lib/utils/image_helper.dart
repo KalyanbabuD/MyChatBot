@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-
 import 'package:flutter/services.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'dart:ui' as ui;
 
 /// Helper to get an [ImageProvider] from a [photoUrl] string.
@@ -79,9 +79,15 @@ class FullScreenImage extends StatelessWidget {
         child: InteractiveViewer(
           minScale: 0.5,
           maxScale: 4.0,
-          child: Hero(
-            tag: heroTag,
-            child: Image(image: image, fit: BoxFit.contain),
+          child: Animate(
+            effects: [
+              FadeEffect(duration: 600.ms),
+              ScaleEffect(begin: const Offset(0.9, 0.9), duration: 600.ms),
+            ],
+            child: Hero(
+              tag: heroTag,
+              child: Image(image: image, fit: BoxFit.contain),
+            ),
           ),
         ),
       ),

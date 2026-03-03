@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:rxdart/rxdart.dart';
 import '../services/chat_service.dart';
 import '../models/chat_message.dart';
+import '../models/group_model.dart';
 import '../services/encryption_service.dart';
 import 'chat_detail_screen.dart';
 import 'user_profile_view_screen.dart';
@@ -12,9 +14,34 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../utils/app_theme.dart';
 import 'package:intl/intl.dart';
 
-class ChatListTab extends StatelessWidget {
+class ChatListTab extends StatefulWidget {
   final String filter;
   const ChatListTab({super.key, this.filter = 'All'});
+
+  @override
+  State<ChatListTab> createState() => _ChatListTabState();
+}
+
+class _ChatListTabState extends State<ChatListTab> {
+  final TextEditingController _searchController = TextEditingController();
+  final ChatService _chatService = ChatService();
+  String _searchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController.addListener(() {
+      setState(() {
+        _searchQuery = _searchController.text.toLowerCase();
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   String _formatDateTime(Timestamp? timestamp) {
     if (timestamp == null) return '';
@@ -30,201 +57,352 @@ class ChatListTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chatService = ChatService();
     final currentUser = FirebaseAuth.instance.currentUser;
 
-    return StreamBuilder<QuerySnapshot>(
-      stream: chatService.getUsersStream(),
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return const Center(
-            child: Text(
-              'Error loading chats',
-              style: TextStyle(color: AppTheme.accentRose),
-            ),
-          );
-        }
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-            child: CircularProgressIndicator(color: AppTheme.accentIndigo),
-          );
-        }
+    return Column(
+      children: [
+        _buildSearchBar(),
+        Expanded(
+          child: StreamBuilder<List<dynamic>>(
+            stream: CombineLatestStream.combine2<QuerySnapshot, List<GroupChat>,
+                List<dynamic>>(
+              _chatService.getUsersStream(),
+              _chatService.getGroupsStream().handleError((error) {
+                debugPrint("Groups stream error: $error");
+                return <GroupChat>[];
+              }),
+              (userSnap, groups) {
+                final List<dynamic> combined = [];
 
-        final users = snapshot.data!.docs.where((doc) {
-          if (doc.id == currentUser?.uid) return false;
-          if (filter == 'All') return true;
+                // Add Users (P2P)
+                for (var doc in userSnap.docs) {
+                  if (doc.id != currentUser?.uid) {
+                    final data = doc.data() as Map<String, dynamic>;
+                    data['id'] = doc.id;
+                    data['isGroupConversation'] = false;
 
-          final data = doc.data() as Map<String, dynamic>;
-          if (filter == 'Favorites') return data['isFavorite'] == true;
-          if (filter == 'Work') return data['category'] == 'Work';
-          if (filter == 'Groups') return data['isGroup'] == true;
-          if (filter == 'Communities') return data['isCommunity'] == true;
-          return false;
-        }).toList();
-
-        if (users.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  filter == 'All'
-                      ? Icons.chat_bubble_outline_rounded
-                      : filter == 'Favorites'
-                          ? Icons.star_outline_rounded
-                          : filter == 'Work'
-                              ? Icons.work_outline_rounded
-                              : filter == 'Groups'
-                                  ? Icons.groups_2_outlined
-                                  : Icons.public_outlined,
-                  color: Colors.white.withOpacity(0.05),
-                  size: 80,
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  filter == 'All' ? 'No messages yet' : 'No $filter found',
-                  style: const TextStyle(color: Colors.white24, fontSize: 16),
-                ),
-              ],
-            ),
-          );
-        }
-
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 120),
-          itemCount: users.length,
-          itemBuilder: (context, index) {
-            final userData = users[index].data() as Map<String, dynamic>;
-            final userId = users[index].id;
-            final displayName = userData['displayName'] ?? 'User';
-
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: StreamBuilder<ChatMessage?>(
-                stream: chatService.getLastMessageStream(userId),
-                builder: (context, msgSnapshot) {
-                  final lastMsg = msgSnapshot.data;
-                  String preview = 'No messages yet';
-                  if (lastMsg != null) {
-                    if (lastMsg.type == MessageType.image) {
-                      preview = '📷 Photo';
-                    } else {
-                      preview = EncryptionService.decryptText(lastMsg.text);
+                    final name = (data['displayName'] ?? 'User').toLowerCase();
+                    if (_searchQuery.isEmpty || name.contains(_searchQuery)) {
+                      combined.add(data);
                     }
                   }
+                }
 
-                  return AppTheme.glassCard(
-                    borderRadius: BorderRadius.circular(24),
-                    opacity: 0.06,
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
-                      leading: GestureDetector(
-                        onTap: () {
-                          final image = getProfileImage(userData['photoUrl']);
-                          if (image != null) {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => FullScreenImage(
-                                  image: image,
-                                  heroTag: 'profile_$userId',
-                                  title: displayName,
-                                ),
-                              ),
-                            );
-                          } else {
-                            // If no photo, still open profile details
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => UserProfileViewScreen(
-                                  uid: userId,
-                                  name: displayName,
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                        child: Hero(
-                          tag: 'profile_$userId',
-                          child: Container(
-                            padding: const EdgeInsets.all(2),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              boxShadow: AppTheme.neonGlow(
-                                  AppTheme.accentIndigo.withOpacity(0.4)),
-                            ),
-                            child: CircleAvatar(
-                              backgroundColor: AppTheme.surface,
-                              radius: 30,
-                              backgroundImage:
-                                  getProfileImage(userData['photoUrl']),
-                              child: (userData['photoUrl'] == null ||
-                                      userData['photoUrl'].isEmpty)
-                                  ? const Icon(Icons.person,
-                                      color: Colors.white24, size: 30)
-                                  : null,
-                            ),
-                          ),
-                        ),
-                      ),
-                      title: Text(
-                        displayName,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                              fontSize: 18,
-                            ),
-                      ),
-                      subtitle: Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          preview,
-                          style: Theme.of(context).textTheme.bodySmall,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      trailing: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            _formatDateTime(lastMsg?.timestamp),
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.3),
-                              fontSize: 11,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          _buildUnreadBadge(chatService, userId),
-                        ],
-                      ),
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => ChatDetailScreen(
-                              receiverId: userId,
-                              receiverName: displayName,
-                            ),
-                          ),
-                        );
-                      },
+                // Add Groups
+                for (var group in groups) {
+                  final data = group.toMap();
+                  data['id'] = group.groupId;
+                  data['isGroupConversation'] = true;
+
+                  final name = group.name.toLowerCase();
+                  if (_searchQuery.isEmpty || name.contains(_searchQuery)) {
+                    combined.add(data);
+                  }
+                }
+
+                // Filter logic
+                var filtered = combined.where((item) {
+                  if (widget.filter == 'All') return true;
+                  if (widget.filter == 'Favorites') {
+                    return item['isFavorite'] == true;
+                  }
+                  if (widget.filter == 'Work') {
+                    return item['category'] == 'Work';
+                  }
+                  if (widget.filter == 'Groups') {
+                    return item['isGroupConversation'] == true;
+                  }
+                  if (widget.filter == 'Communities') {
+                    return item['isCommunity'] == true;
+                  }
+                  return false;
+                }).toList();
+
+                // Sort by last message time
+                filtered.sort((a, b) {
+                  final Timestamp timeA =
+                      (a['lastMessageTime'] as Timestamp?) ?? Timestamp(0, 0);
+                  final Timestamp timeB =
+                      (b['lastMessageTime'] as Timestamp?) ?? Timestamp(0, 0);
+                  return timeB.compareTo(timeA);
+                });
+
+                return filtered;
+              },
+            ),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20.0),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.error_outline_rounded,
+                            color: Colors.white24, size: 48),
+                        const SizedBox(height: 16),
+                        Text('Error loading chats: ${snapshot.error}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white70)),
+                      ],
                     ),
+                  ),
+                );
+              }
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(
+                    child: CircularProgressIndicator(
+                        color: AppTheme.accentIndigo));
+              }
+
+              final chats = snapshot.data ?? [];
+              if (chats.isEmpty) {
+                return _buildEmptyState();
+              }
+
+              return ListView.builder(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 120),
+                itemCount: chats.length,
+                itemBuilder: (context, index) =>
+                    _buildChatTile(context, chats[index], index),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSearchBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      child: AppTheme.glassCard(
+        borderRadius: BorderRadius.circular(20),
+        opacity: 0.05,
+        child: TextField(
+          controller: _searchController,
+          style: const TextStyle(color: Colors.white, fontSize: 15),
+          decoration: InputDecoration(
+            hintText: 'Search conversations...',
+            hintStyle: const TextStyle(color: Colors.white24),
+            prefixIcon: const Icon(Icons.search_rounded, color: Colors.white24),
+            suffixIcon: _searchQuery.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(Icons.close_rounded,
+                        color: Colors.white24, size: 20),
+                    onPressed: () => _searchController.clear(),
                   )
-                      .animate()
-                      .fadeIn(delay: (index * 80).ms, duration: 500.ms)
-                      .scale(
-                        begin: const Offset(0.9, 0.9),
-                        curve: Curves.easeOutBack,
-                      );
+                : null,
+            border: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          ),
+        ),
+      ),
+    ).animate().fadeIn().slideY(begin: -0.1);
+  }
+
+  Widget _buildChatTile(BuildContext context, dynamic item, int index) {
+    final bool isGroup = item['isGroupConversation'] == true;
+    final String id = item['id'];
+    final String name =
+        isGroup ? item['name'] : (item['displayName'] ?? 'User');
+    final String? photoUrl = isGroup ? item['groupIcon'] : item['photoUrl'];
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: StreamBuilder<ChatMessage?>(
+        stream: isGroup
+            ? Stream.value(null)
+            : _chatService.getLastMessageStream(id),
+        builder: (context, msgSnapshot) {
+          final lastMsg = msgSnapshot.data;
+          String preview = isGroup
+              ? (item['lastMessage'] != ""
+                  ? EncryptionService.decryptText(item['lastMessage'])
+                  : 'No messages yet')
+              : (lastMsg != null
+                  ? (lastMsg.type == MessageType.image
+                      ? '📷 Photo'
+                      : EncryptionService.decryptText(lastMsg.text))
+                  : 'No messages yet');
+
+          Timestamp? time =
+              isGroup ? item['lastMessageTime'] : lastMsg?.timestamp;
+
+          return AppTheme.glassCard(
+            borderRadius: BorderRadius.circular(24),
+            opacity: 0.06,
+            child: ListTile(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              leading: GestureDetector(
+                onTap: () {
+                  if (isGroup) return;
+                  final image = getProfileImage(photoUrl);
+                  if (image != null) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => FullScreenImage(
+                          image: image,
+                          heroTag: 'profile_$id',
+                          title: name,
+                        ),
+                      ),
+                    );
+                  } else {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            UserProfileViewScreen(uid: id, name: name),
+                      ),
+                    );
+                  }
                 },
+                child: Hero(
+                  tag: 'profile_$id',
+                  child: Stack(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          boxShadow: AppTheme.neonGlow((isGroup
+                                  ? AppTheme.accentCyan
+                                  : AppTheme.accentIndigo)
+                              .withOpacity(0.4)),
+                        ),
+                        child: CircleAvatar(
+                          backgroundColor: AppTheme.surface,
+                          radius: 30,
+                          backgroundImage: getProfileImage(photoUrl),
+                          child: (photoUrl == null || photoUrl.isEmpty)
+                              ? Icon(
+                                  isGroup
+                                      ? Icons.groups_2_rounded
+                                      : Icons.person,
+                                  color: Colors.white24,
+                                  size: 30)
+                              : null,
+                        ),
+                      ),
+                      if (!isGroup && (item['isOnline'] ?? false))
+                        Positioned(
+                          right: 2,
+                          bottom: 2,
+                          child: Container(
+                            width: 14,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: AppTheme.accentCyan,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.black, width: 2),
+                              boxShadow: AppTheme.neonGlow(AppTheme.accentCyan),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
-            );
-          },
-        );
-      },
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  if (isGroup)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppTheme.accentCyan.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Text('GROUP',
+                          style: TextStyle(
+                              color: AppTheme.accentCyan,
+                              fontSize: 8,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                ],
+              ),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  preview,
+                  style: const TextStyle(color: Colors.white38, fontSize: 13),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              trailing: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    _formatDateTime(time),
+                    style: TextStyle(
+                        color: Colors.white.withOpacity(0.3), fontSize: 11),
+                  ),
+                  const SizedBox(height: 4),
+                  if (!isGroup) _buildUnreadBadge(_chatService, id),
+                ],
+              ),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => ChatDetailScreen(
+                      receiverId: id,
+                      receiverName: name,
+                      isGroup: isGroup,
+                    ),
+                  ),
+                );
+              },
+            ),
+          )
+              .animate()
+              .fadeIn(delay: (index * 80).ms, duration: 500.ms)
+              .scale(begin: const Offset(0.9, 0.9), curve: Curves.easeOutBack);
+        },
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            _searchQuery.isNotEmpty
+                ? Icons.search_off_rounded
+                : (widget.filter == 'All'
+                    ? Icons.chat_bubble_outline_rounded
+                    : Icons.filter_list_off_rounded),
+            color: Colors.white.withOpacity(0.05),
+            size: 80,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            _searchQuery.isNotEmpty
+                ? 'No chats match "$_searchQuery"'
+                : (widget.filter == 'All'
+                    ? 'No messages yet'
+                    : 'No ${widget.filter} found'),
+            style: const TextStyle(color: Colors.white24, fontSize: 16),
+          ),
+        ],
+      ),
     );
   }
 
@@ -234,8 +412,7 @@ class ChatListTab extends StatelessWidget {
       builder: (context, snapshot) {
         final count = snapshot.data ?? 0;
         if (count == 0) {
-          return const Icon(Icons.chevron_right_rounded,
-              color: AppTheme.textSecondary);
+          return const Icon(Icons.chevron_right_rounded, color: Colors.white10);
         }
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -248,10 +425,7 @@ class ChatListTab extends StatelessWidget {
           child: Text(
             count.toString(),
             style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w900,
-            ),
+                color: Colors.white, fontSize: 11, fontWeight: FontWeight.w900),
           ),
         );
       },

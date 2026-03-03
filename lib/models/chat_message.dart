@@ -10,6 +10,12 @@ class ChatMessage {
   final bool isUser;
   final MessageType type;
   final bool isRead;
+  final Timestamp? deliveredAt;
+  final bool isDeleted;
+  final bool deletedForEveryone;
+  final String? replyToId;
+  final String? replyToText;
+  final String? fileName;
 
   ChatMessage({
     this.messageId,
@@ -19,6 +25,12 @@ class ChatMessage {
     this.isUser = true,
     this.type = MessageType.text,
     this.isRead = false,
+    this.deliveredAt,
+    this.isDeleted = false,
+    this.deletedForEveryone = false,
+    this.replyToId,
+    this.replyToText,
+    this.fileName,
   });
 
   Map<String, dynamic> toMap() {
@@ -29,6 +41,12 @@ class ChatMessage {
       'isUser': isUser,
       'type': type.toString().split('.').last,
       'isRead': isRead,
+      'deliveredAt': deliveredAt,
+      'isDeleted': isDeleted,
+      'deletedForEveryone': deletedForEveryone,
+      'replyToId': replyToId,
+      'replyToText': replyToText,
+      'fileName': fileName,
     };
   }
 
@@ -40,6 +58,12 @@ class ChatMessage {
       timestamp: map['timestamp'] ?? Timestamp.now(),
       isUser: map['isUser'] ?? true,
       isRead: map['isRead'] ?? false,
+      deliveredAt: map['deliveredAt'],
+      isDeleted: map['isDeleted'] ?? false,
+      deletedForEveryone: map['deletedForEveryone'] ?? false,
+      replyToId: map['replyToId'],
+      replyToText: map['replyToText'],
+      fileName: map['fileName'],
       type: MessageType.values.firstWhere(
         (e) => e.name == (map['type'] ?? 'text'),
         orElse: () => MessageType.text,
