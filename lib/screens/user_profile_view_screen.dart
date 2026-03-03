@@ -79,6 +79,7 @@ class UserProfileViewScreen extends StatelessWidget {
                                 MaterialPageRoute(
                                   builder: (context) => FullScreenImage(
                                     image: image,
+                                    heroTag: 'profile_$uid',
                                     title: name,
                                   ),
                                 ),

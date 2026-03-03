@@ -219,28 +219,85 @@ class MessageBubble extends StatelessWidget {
                   topRight: Radius.circular(24),
                   bottomRight: Radius.circular(24),
                 ),
-                border: Border.all(
-                    color: AppTheme.accentCyan.withOpacity(0.2), width: 0.8),
-                boxShadow:
-                    AppTheme.neonGlow(AppTheme.accentCyan.withOpacity(0.1)),
+                //
               ),
         constraints:
             BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
-        child: MarkdownBody(
-          data: message.text,
-          styleSheet: MarkdownStyleSheet(
-            p: const TextStyle(color: Colors.white, fontSize: 16, height: 1.5),
-            code: TextStyle(
-              backgroundColor: Colors.black.withOpacity(0.3),
-              color: AppTheme.accentCyan,
-              fontSize: 14,
-              fontFamily: 'Monospace',
-            ),
-            codeblockDecoration: BoxDecoration(
-              color: Colors.black.withOpacity(0.2),
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
+        child: isUser
+            ? MarkdownBody(
+                data: message.text,
+                styleSheet: MarkdownStyleSheet(
+                  p: const TextStyle(
+                      color: Colors.white, fontSize: 16, height: 1.5),
+                ),
+              )
+            : TypewriterMarkdown(
+                text: message.text,
+                style: const TextStyle(
+                    color: Colors.white, fontSize: 16, height: 1.5),
+              ),
+      ),
+    );
+  }
+}
+
+class TypewriterMarkdown extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+
+  const TypewriterMarkdown({
+    super.key,
+    required this.text,
+    required this.style,
+  });
+
+  @override
+  State<TypewriterMarkdown> createState() => _TypewriterMarkdownState();
+}
+
+class _TypewriterMarkdownState extends State<TypewriterMarkdown> {
+  String _displayedText = "";
+  int _currentIndex = 0;
+  bool _isFinished = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _startTyping();
+  }
+
+  void _startTyping() async {
+    while (_currentIndex < widget.text.length && mounted) {
+      await Future.delayed(const Duration(milliseconds: 15));
+      if (mounted) {
+        setState(() {
+          _displayedText += widget.text[_currentIndex];
+          _currentIndex++;
+        });
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _isFinished = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MarkdownBody(
+      data: _displayedText,
+      styleSheet: MarkdownStyleSheet(
+        p: widget.style,
+        code: TextStyle(
+          backgroundColor: Colors.black.withOpacity(0.3),
+          color: AppTheme.accentCyan,
+          fontSize: 14,
+          fontFamily: 'Monospace',
+        ),
+        codeblockDecoration: BoxDecoration(
+          color: Colors.black.withOpacity(0.2),
+          borderRadius: BorderRadius.circular(12),
         ),
       ),
     );

@@ -93,12 +93,13 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   }
 
   void _showFullScreenImage(ImageProvider image,
-      {String title = 'Profile picture'}) {
+      {String title = 'Profile picture', String heroTag = 'fullscreen_image'}) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => FullScreenImage(
           image: image,
+          heroTag: heroTag,
           title: title,
         ),
       ),
@@ -116,6 +117,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       }
     });
   }
+
 //Kkk
   @override
   Widget build(BuildContext context) {

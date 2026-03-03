@@ -123,6 +123,29 @@ class ChatService {
         .map((snapshot) => snapshot.docs.length);
   }
 
+  // Get last message stream
+  Stream<ChatMessage?> getLastMessageStream(String otherUserId) {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) return Stream.value(null);
+
+    final List<String> ids = [currentUser.uid, otherUserId];
+    ids.sort();
+    final String chatRoomId = ids.join('_');
+
+    return _db
+        .collection('chat_rooms')
+        .doc(chatRoomId)
+        .collection('messages')
+        .orderBy('timestamp', descending: true)
+        .limit(1)
+        .snapshots()
+        .map((snapshot) {
+      if (snapshot.docs.isEmpty) return null;
+      return ChatMessage.fromMap(
+          snapshot.docs.first.data() as Map<String, dynamic>);
+    });
+  }
+
   // Get list of users (to start a chat)
   Stream<QuerySnapshot> getUsersStream() {
     return _db.collection('users').snapshots();

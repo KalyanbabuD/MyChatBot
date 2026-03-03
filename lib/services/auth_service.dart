@@ -12,6 +12,14 @@ class AuthService {
   // Track the current user
   Stream<User?> get userStream => _auth.authStateChanges();
 
+  // Get current user's data as a stream
+  Stream<AppUser?> getUserDataStream() {
+    return _auth.authStateChanges().asyncMap((user) async {
+      if (user == null) return null;
+      return await getUserDetails(user.uid);
+    });
+  }
+
   // Sign up with Email/Password
   Future<UserCredential?> signUp(
       String email, String password, String displayName) async {

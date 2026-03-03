@@ -13,6 +13,10 @@ class AppTheme {
   static const Color textPrimary = Colors.white;
   static const Color textSecondary = Color(0xFF94A3B8);
 
+  static Color white10pc = Colors.white.withOpacity(0.1);
+  static Color white05pc = Colors.white.withOpacity(0.05);
+  static Color white02pc = Colors.white.withOpacity(0.02);
+
   // Ultra-Premium Glows
   static List<BoxShadow> neonGlow(Color color) => [
         BoxShadow(

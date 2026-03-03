@@ -236,6 +236,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
+  void _showFullScreenImage(ImageProvider image,
+      {String title = 'Profile picture', String heroTag = 'profile_hero'}) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => FullScreenImage(
+          image: image,
+          heroTag: heroTag,
+          title: title,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -278,18 +292,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 boxShadow:
                                     AppTheme.neonGlow(AppTheme.accentIndigo),
                               ),
-                              child: Hero(
-                                tag: 'profile_hero',
-                                child: CircleAvatar(
-                                  radius: 80,
-                                  backgroundColor: AppTheme.surface,
-                                  backgroundImage:
-                                      getProfileImage(_userData?.photoUrl),
-                                  child: _userData?.photoUrl == null ||
-                                          _userData!.photoUrl!.isEmpty
-                                      ? const Icon(Icons.person,
-                                          size: 80, color: Colors.white10)
-                                      : null,
+                              child: GestureDetector(
+                                onTap: () {
+                                  final image =
+                                      getProfileImage(_userData?.photoUrl);
+                                  if (image != null) {
+                                    HapticFeedback.lightImpact();
+                                    _showFullScreenImage(
+                                      image,
+                                      title: _userData?.displayName ??
+                                          'Profile Picture',
+                                      heroTag: 'profile_hero',
+                                    );
+                                  }
+                                },
+                                child: Hero(
+                                  tag: 'profile_hero',
+                                  child: CircleAvatar(
+                                    radius: 80,
+                                    backgroundColor: AppTheme.surface,
+                                    backgroundImage:
+                                        getProfileImage(_userData?.photoUrl),
+                                    child: _userData?.photoUrl == null ||
+                                            _userData!.photoUrl!.isEmpty
+                                        ? const Icon(Icons.person,
+                                            size: 80, color: Colors.white10)
+                                        : null,
+                                  ),
                                 ),
                               ),
                             ).animate().scale(

@@ -26,11 +26,13 @@ ImageProvider? getProfileImage(String? photoUrl) {
 class FullScreenImage extends StatelessWidget {
   final ImageProvider image;
   final String title;
+  final String heroTag;
   final VoidCallback? onEdit;
 
   const FullScreenImage({
     super.key,
     required this.image,
+    required this.heroTag,
     this.title = 'Profile picture',
     this.onEdit,
   });
@@ -78,7 +80,7 @@ class FullScreenImage extends StatelessWidget {
           minScale: 0.5,
           maxScale: 4.0,
           child: Hero(
-            tag: 'fullscreen_image',
+            tag: heroTag,
             child: Image(image: image, fit: BoxFit.contain),
           ),
         ),
