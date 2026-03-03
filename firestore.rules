@@ -1,0 +1,22 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Allow users to see and manage their own profile
+    match /users/{userId} {
+      allow read, write: if request.auth != null && (request.auth.uid == userId);
+      // Allow others to see basic user info for chat
+      allow read: if request.auth != null;
+    }
+    
+    // Chat rooms: users can only read/write messages in rooms they are part of
+    match /chat_rooms/{chatRoomId} {
+      allow read, write: if request.auth != null && chatRoomId.contains(request.auth.uid);
+      
+      match /messages/{messageId} {
+        allow read, write: if request.auth != null && chatRoomId.contains(request.auth.uid);
+      }
+    }
+  }
+}

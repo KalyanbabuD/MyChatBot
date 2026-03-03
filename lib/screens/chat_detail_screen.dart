@@ -116,7 +116,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       }
     });
   }
-
+//Kkk
   @override
   Widget build(BuildContext context) {
     final currentUserId = FirebaseAuth.instance.currentUser!.uid;
@@ -347,7 +347,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   Widget _buildMessageInput() {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         color: Colors.transparent,
       ),
       child: Row(

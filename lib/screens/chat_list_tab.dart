@@ -159,9 +159,10 @@ class ChatListTab extends StatelessWidget {
       stream: chatService.getUnreadCountStream(userId),
       builder: (context, snapshot) {
         final count = snapshot.data ?? 0;
-        if (count == 0)
+        if (count == 0) {
           return const Icon(Icons.chevron_right_rounded,
               color: AppTheme.textSecondary);
+        }
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
