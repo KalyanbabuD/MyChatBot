@@ -278,7 +278,7 @@ class ChatService {
 
   // Send image message with group support
   Future<void> sendImage(String receiverId, String senderId, XFile imageFile,
-      {bool isGroup = false}) async {
+      {bool isGroup = false, bool isViewOnce = false}) async {
     final String storagePath;
     if (isGroup) {
       storagePath = 'group_images/$receiverId';
@@ -305,6 +305,7 @@ class ChatService {
         text: encryptedUrl,
         timestamp: Timestamp.now(),
         type: MessageType.image,
+        isViewOnce: isViewOnce,
       ).toMap();
 
       if (isGroup) {
@@ -489,13 +490,119 @@ class ChatService {
         .snapshots()
         .map((snapshot) {
       if (snapshot.docs.isEmpty) return null;
-      return ChatMessage.fromMap(
-          snapshot.docs.first.data());
+      return ChatMessage.fromMap(snapshot.docs.first.data());
     });
   }
 
   // Get list of users (to start a chat)
   Stream<QuerySnapshot> getUsersStream() {
     return _db.collection('users').snapshots();
+  }
+
+  // Mark view-once message as viewed
+  Future<void> markMessageAsViewed(String chatRoomId, String messageId,
+      {bool isGroup = false}) async {
+    final collection = isGroup ? 'groups' : 'chat_rooms';
+    await _db
+        .collection(collection)
+        .doc(chatRoomId)
+        .collection('messages')
+        .doc(messageId)
+        .update({'isViewed': true});
+  }
+
+  // Add emoji reaction to a message
+  Future<void> addReaction(
+      String chatRoomId, String messageId, String senderId, String emoji,
+      {bool isGroup = false}) async {
+    final collection = isGroup ? 'groups' : 'chat_rooms';
+    await _db
+        .collection(collection)
+        .doc(chatRoomId)
+        .collection('messages')
+        .doc(messageId)
+        .set({
+      'reactions': {senderId: emoji}
+    }, SetOptions(merge: true));
+  }
+
+  // --- Wallpaper Methods ---
+
+  Future<String> uploadWallpaper(
+      String targetId, String userId, String filePath,
+      {bool isGroup = false}) async {
+    final String chatRoomId;
+    if (isGroup) {
+      chatRoomId = targetId;
+    } else {
+      final ids = [userId, targetId];
+      ids.sort();
+      chatRoomId = ids.join('_');
+    }
+
+    final ref =
+        _storage.ref().child('wallpapers').child(chatRoomId).child('bg.jpg');
+    await ref.putFile(File(filePath));
+    final url = await ref.getDownloadURL();
+
+    final DocumentReference docRef = isGroup
+        ? _db.collection('groups').doc(targetId)
+        : _db.collection('chat_rooms').doc(chatRoomId);
+
+    await docRef.set({'wallpaperUrl': url}, SetOptions(merge: true));
+    return url;
+  }
+
+  Future<String?> getWallpaper(String targetId, String userId,
+      {bool isGroup = false}) async {
+    final String chatRoomId;
+    if (isGroup) {
+      chatRoomId = targetId;
+    } else {
+      final ids = [userId, targetId];
+      ids.sort();
+      chatRoomId = ids.join('_');
+    }
+
+    final DocumentReference docRef = isGroup
+        ? _db.collection('groups').doc(targetId)
+        : _db.collection('chat_rooms').doc(chatRoomId);
+
+    final doc = await docRef.get();
+    if (doc.exists) {
+      final data = doc.data() as Map<String, dynamic>;
+      return data['wallpaperUrl'];
+    }
+    return null;
+  }
+
+  Future<void> removeWallpaper(String targetId, String userId,
+      {bool isGroup = false}) async {
+    final String chatRoomId;
+    if (isGroup) {
+      chatRoomId = targetId;
+    } else {
+      final ids = [userId, targetId];
+      ids.sort();
+      chatRoomId = ids.join('_');
+    }
+
+    final DocumentReference docRef = isGroup
+        ? _db.collection('groups').doc(targetId)
+        : _db.collection('chat_rooms').doc(chatRoomId);
+
+    try {
+      await docRef.update({'wallpaperUrl': FieldValue.delete()});
+    } catch (e) {
+      // Doc might not exist
+    }
+
+    try {
+      final ref =
+          _storage.ref().child('wallpapers').child(chatRoomId).child('bg.jpg');
+      await ref.delete();
+    } catch (e) {
+      // File might not exist
+    }
   }
 }

@@ -1,11 +1,11 @@
 import 'dart:convert';
+import 'package:chatbot/screens/custom_crop_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
-import 'package:image_cropper/image_cropper.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'dart:ui' as ui;
 
@@ -55,73 +55,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<void> _pickImage(ImageSource source) async {
-    try {
-      final XFile? pickedFile = await _picker.pickImage(
-        source: source,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 90,
-      );
-
-      if (pickedFile != null) {
-        final croppedFile = await _cropImage(pickedFile.path);
-
-        if (croppedFile != null) {
-          setState(() => _isLoading = true);
-
-          Uint8List? bytes;
-          if (kIsWeb) {
-            bytes = await croppedFile.readAsBytes();
-          } else {
-            bytes = await _compressImage(croppedFile.path);
-          }
-
-          if (bytes != null) {
-            final base64String = base64Encode(bytes);
-            await _authService.updateUserProfile(photoUrl: base64String);
-            await _loadUserData();
-          }
-        }
-      }
-    } catch (e) {
-      debugPrint("Error picking/cropping image: $e");
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Error picking image: $e')));
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Future<CroppedFile?> _cropImage(String path) async {
-    return await ImageCropper().cropImage(
-      sourcePath: path,
-      aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
-      uiSettings: [
-        AndroidUiSettings(
-          toolbarTitle: 'Crop Image',
-          toolbarColor: Colors.black,
-          toolbarWidgetColor: Colors.white,
-          initAspectRatio: CropAspectRatioPreset.square,
-          lockAspectRatio: true,
-          activeControlsWidgetColor: AppTheme.accentIndigo,
-          backgroundColor: Colors.black,
-        ),
-        IOSUiSettings(
-          title: 'Crop Image',
-          aspectRatioLockEnabled: true,
-        ),
-        WebUiSettings(
-          context: context,
-          presentStyle: WebPresentStyle.dialog,
-          size: const CropperSize(width: 300, height: 300),
-        ),
-      ],
+Future<void> _pickImage(ImageSource source) async {
+  try {
+    final XFile? pickedFile = await _picker.pickImage(
+      source: source,
+      maxWidth: 1024,
+      maxHeight: 1024,
+      imageQuality: 90,
     );
-  }
 
-  Future<Uint8List?> _compressImage(String path) async {
+    if (pickedFile != null) {
+      final bytes = await pickedFile.readAsBytes();
+
+      final croppedBytes = await _cropImage(bytes);
+
+      if (croppedBytes != null) {
+        setState(() => _isLoading = true);
+
+        final base64String = base64Encode(croppedBytes);
+
+        await _authService.updateUserProfile(photoUrl: base64String);
+
+        await _loadUserData();
+      }
+    }
+  } catch (e) {
+    debugPrint("Error picking image: $e");
+  } finally {
+    if (mounted) setState(() => _isLoading = false);
+  }
+}
+Future<Uint8List?> _cropImage(Uint8List imageBytes) async {
+  final cropped = await Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => CustomCropScreen(imageBytes: imageBytes),
+    ),
+  );
+
+  return cropped;
+} 
+ Future<Uint8List?> _compressImage(String path) async {
     if (kIsWeb) return null;
     return await FlutterImageCompress.compressWithFile(
       path,
@@ -260,7 +234,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: BackdropFilter(
             filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
             child: AppBar(
-              backgroundColor: Colors.white.withOpacity(0.05),
+              //backgroundColor: Colors.white.withOpacity(0.05),
               elevation: 0,
               title: const Text('My Profile',
                   style: TextStyle(

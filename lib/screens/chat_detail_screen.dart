@@ -1,3 +1,4 @@
+import 'package:chatbot/screens/custom_crop_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -7,6 +8,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'dart:ui' as ui;
 import 'dart:async';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/chat_service.dart';
 import '../models/chat_message.dart';
@@ -16,8 +20,11 @@ import '../services/auth_service.dart';
 import '../models/app_user.dart';
 import '../utils/app_theme.dart';
 import 'user_profile_view_screen.dart';
+import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'group_info_screen.dart';
+import '../utils/file_helper.dart';
+// import 'full_screen_image.dart'; // Already covered by image_helper.dart
 
 class ChatDetailScreen extends StatefulWidget {
   final String receiverId;
@@ -62,11 +69,19 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   // Editing state
   String? _editingMessageId;
 
+  // Emoji state
+  bool _showEmojiPicker = false;
+  final FocusNode _focusNode = FocusNode();
+
+  // Wallpaper state
+  String? _wallpaperUrl;
+
   @override
   void initState() {
     super.initState();
     _markAsRead();
     _loadReceiverDetails();
+    _loadWallpaper();
     _scrollController.addListener(_onScroll);
     _messageController.addListener(_onTextChanged);
   }
@@ -76,8 +91,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     _messageController.removeListener(_onTextChanged);
     _typingTimer?.cancel();
     _setTypingStatus(false);
-    _scrollController.dispose();
     _messageController.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -210,6 +225,32 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     });
   }
 
+  Future<String?> _cropImage(String path) async {
+    try {
+      final bytes = await File(path).readAsBytes();
+
+      final croppedBytes = await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CustomCropScreen(imageBytes: bytes),
+        ),
+      );
+
+      if (croppedBytes == null) return null;
+
+      final tempDir = await getTemporaryDirectory();
+      final filePath =
+          '${tempDir.path}/cropped_${DateTime.now().millisecondsSinceEpoch}.jpg';
+
+      await File(filePath).writeAsBytes(croppedBytes);
+
+      return filePath;
+    } catch (e) {
+      debugPrint("Crop error: $e");
+      return null;
+    }
+  }
+
   void _sendImage() async {
     final ImagePicker picker = ImagePicker();
     final XFile? image = await picker.pickImage(
@@ -219,14 +260,75 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     );
 
     if (image != null) {
+      final croppedPath = await _cropImage(image.path);
+      if (croppedPath == null) return;
+
+      bool isViewOnce = false;
+
+      // Show view-once choice dialog
+      if (mounted) {
+        final result = await showDialog<bool>(
+          context: context,
+          builder: (context) => StatefulBuilder(
+            builder: (context, setDialogState) => AlertDialog(
+              backgroundColor: const Color(0xFF1A1A1A),
+              title: const Text('Send Image',
+                  style: TextStyle(color: Colors.white)),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.file(File(croppedPath)),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      const Text('View Once',
+                          style: TextStyle(color: Colors.white70)),
+                      const Spacer(),
+                      Switch(
+                        value: isViewOnce,
+                        onChanged: (val) =>
+                            setDialogState(() => isViewOnce = val),
+                        activeColor: AppTheme.accentCyan,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, null),
+                  child: const Text('Cancel',
+                      style: TextStyle(color: Colors.white38)),
+                ),
+                ElevatedButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.accentIndigo,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
+                  ),
+                  child: const Text('Send'),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        if (result != true) return;
+      }
+
       setState(() => _isUploading = true);
       try {
         final senderId = FirebaseAuth.instance.currentUser!.uid;
         await _chatService.sendImage(
           widget.receiverId,
           senderId,
-          image,
+          XFile(croppedPath),
           isGroup: widget.isGroup,
+          isViewOnce: isViewOnce,
         );
         _scrollToBottom();
       } catch (e) {
@@ -318,7 +420,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   }
 
   void _showFullScreenImage(ImageProvider image,
-      {String title = 'Photo', String heroTag = 'fullscreen_image'}) {
+      {String title = 'Photo',
+      String heroTag = 'fullscreen_image',
+      String? imageUrl}) {
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -326,9 +430,130 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
           image: image,
           heroTag: heroTag,
           title: title,
+          imageUrl: imageUrl,
         ),
       ),
     );
+  }
+
+  void _pickWallpaper() async {
+    final ImagePicker picker = ImagePicker();
+    final XFile? image = await picker.pickImage(source: ImageSource.gallery);
+
+    if (image == null) return;
+
+    // Read image bytes
+    final bytes = await File(image.path).readAsBytes();
+
+    // Open your custom crop screen
+    final croppedBytes = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CustomCropScreen(imageBytes: bytes),
+      ),
+    );
+
+    if (croppedBytes == null) return;
+
+    setState(() => _isUploading = true);
+
+    try {
+      // Save cropped image locally
+      final appDir = await getApplicationDocumentsDirectory();
+      final localPath = '${appDir.path}/wallpaper_${widget.receiverId}.jpg';
+
+      final file = await File(localPath).writeAsBytes(croppedBytes);
+
+      // Upload to Firebase
+      final url = await _chatService.uploadWallpaper(
+        widget.receiverId,
+        FirebaseAuth.instance.currentUser!.uid,
+        file.path,
+        isGroup: widget.isGroup,
+      );
+
+      setState(() => _wallpaperUrl = url);
+
+      // Save locally for faster loading
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('wallpaper_${widget.receiverId}', localPath);
+    } catch (e) {
+      debugPrint("Error setting wallpaper: $e");
+    } finally {
+      setState(() => _isUploading = false);
+    }
+  }
+
+  void _loadWallpaper() async {
+    try {
+      // Try local cache first for instant loading
+      final prefs = await SharedPreferences.getInstance();
+      final localPath = prefs.getString('wallpaper_${widget.receiverId}');
+      if (localPath != null && File(localPath).existsSync()) {
+        if (mounted) {
+          setState(() => _wallpaperUrl = localPath);
+        }
+        return;
+      }
+
+      // Fall back to network
+      final url = await _chatService.getWallpaper(
+        widget.receiverId,
+        FirebaseAuth.instance.currentUser!.uid,
+        isGroup: widget.isGroup,
+      );
+      if (mounted) {
+        setState(() => _wallpaperUrl = url);
+      }
+    } catch (e) {
+      debugPrint("Error loading wallpaper: $e");
+    }
+  }
+
+  Future<void> _removeWallpaper() async {
+    final currentUserId = FirebaseAuth.instance.currentUser!.uid;
+
+    setState(() => _isUploading = true);
+
+    try {
+      // Remove from backend
+      await _chatService.removeWallpaper(
+        widget.receiverId,
+        currentUserId,
+        isGroup: widget.isGroup,
+      );
+
+      // Remove from local cache
+      final prefs = await SharedPreferences.getInstance();
+      final cacheKey = 'wallpaper_\${widget.receiverId}';
+      final localPath = prefs.getString(cacheKey);
+
+      if (localPath != null) {
+        try {
+          final file = File(localPath);
+          if (await file.exists()) {
+            await file.delete();
+          }
+        } catch (e) {
+          debugPrint("Error deleting local wallpaper: \$e");
+        }
+        await prefs.remove(cacheKey);
+      }
+
+      if (mounted) {
+        setState(() => _wallpaperUrl = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Wallpaper removed'),
+            backgroundColor: Color(0xDD1a1a2e),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint("Error removing wallpaper: \$e");
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
+    }
   }
 
   void _scrollToBottom() {
@@ -343,7 +568,6 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     });
   }
 
-//Kkk
   @override
   Widget build(BuildContext context) {
     final currentUserId = FirebaseAuth.instance.currentUser!.uid;
@@ -356,7 +580,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
           child: BackdropFilter(
             filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
             child: AppBar(
-              backgroundColor: Colors.white.withOpacity(0.05),
+              backgroundColor: AppTheme.accentIndigo.withOpacity(.5),
               elevation: 0,
               iconTheme: const IconThemeData(color: Colors.white),
               titleSpacing: 0,
@@ -388,28 +612,40 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
 
                       return Row(
                         children: [
-                          Hero(
-                            tag: 'profile_${widget.receiverId}',
-                            child: Container(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                boxShadow: AppTheme.neonGlow((widget.isGroup
-                                        ? AppTheme.accentCyan
-                                        : AppTheme.accentIndigo)
-                                    .withOpacity(0.3)),
-                              ),
-                              child: CircleAvatar(
-                                backgroundColor: Colors.white10,
-                                radius: 20,
-                                backgroundImage: getProfileImage(photoUrl),
-                                child: (photoUrl == null || photoUrl.isEmpty)
-                                    ? Icon(
-                                        widget.isGroup
-                                            ? Icons.groups_2_rounded
-                                            : Icons.person,
-                                        color: Colors.white24,
-                                        size: 20)
-                                    : null,
+                          GestureDetector(
+                            onTap: () {
+                              if (photoUrl != null && photoUrl.isNotEmpty) {
+                                _showFullScreenImage(
+                                  getProfileImage(photoUrl)!,
+                                  title: displayName,
+                                  heroTag: 'profile_${widget.receiverId}',
+                                  imageUrl: photoUrl,
+                                );
+                              }
+                            },
+                            child: Hero(
+                              tag: 'profile_${widget.receiverId}',
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  boxShadow: AppTheme.neonGlow((widget.isGroup
+                                          ? AppTheme.accentCyan
+                                          : AppTheme.accentIndigo)
+                                      .withOpacity(0.3)),
+                                ),
+                                child: CircleAvatar(
+                                  backgroundColor: Colors.white10,
+                                  radius: 20,
+                                  backgroundImage: getProfileImage(photoUrl),
+                                  child: (photoUrl == null || photoUrl.isEmpty)
+                                      ? Icon(
+                                          widget.isGroup
+                                              ? Icons.groups_2_rounded
+                                              : Icons.person,
+                                          color: Colors.white24,
+                                          size: 20)
+                                      : null,
+                                ),
                               ),
                             ),
                           ),
@@ -467,13 +703,60 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                       );
                     }),
               ),
+              actions: [
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.wallpaper_rounded),
+                  color: const Color(0xFF1a1a2e),
+                  onSelected: (value) {
+                    if (value == 'change') {
+                      _pickWallpaper();
+                    } else if (value == 'remove') {
+                      _removeWallpaper();
+                    }
+                  },
+                  itemBuilder: (BuildContext context) =>
+                      <PopupMenuEntry<String>>[
+                    const PopupMenuItem<String>(
+                      value: 'change',
+                      child: Text('Change Wallpaper',
+                          style: TextStyle(color: Colors.white)),
+                    ),
+                    const PopupMenuItem<String>(
+                      value: 'remove',
+                      child: Text('Remove Wallpaper',
+                          style: TextStyle(color: Colors.redAccent)),
+                    ),
+                  ],
+                ),
+                IconButton(
+                  icon: const Icon(Icons.more_vert_rounded),
+                  onPressed: _openInfo,
+                ),
+              ],
             ),
           ),
         ),
       ),
       body: Stack(
         children: [
-          AppTheme.meshBackground(),
+          if (_wallpaperUrl != null)
+            Positioned.fill(
+              child: _wallpaperUrl!.startsWith('/')
+                  ? Image.file(
+                      File(_wallpaperUrl!),
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) =>
+                          AppTheme.meshBackground(),
+                    )
+                  : Image.network(
+                      _wallpaperUrl!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) =>
+                          AppTheme.meshBackground(),
+                    ),
+            )
+          else
+            AppTheme.meshBackground(),
           Column(
             children: [
               Expanded(
@@ -537,252 +820,428 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   Widget _buildChatBubble(
       bool isMe, String text, bool isImage, ChatMessage message) {
     if (message.isDeleted && !message.deletedForEveryone) {
-      // Filter out "Delete for me" messages
       return const SizedBox.shrink();
     }
 
     final isHighlighted = _highlightedMessageId == message.messageId;
 
-    return GestureDetector(
-      onHorizontalDragEnd: (details) {
-        if (details.primaryVelocity != null &&
-            details.primaryVelocity! < -300) {
-          // Swipe left to reply
-          HapticFeedback.lightImpact();
-          _onReply(message);
-        }
-      },
-      onLongPress: () => _showMessageActions(message),
-      child: Align(
-        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-        child: Column(
-          crossAxisAlignment:
-              isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+    return Padding(
+      padding: EdgeInsets.only(
+          bottom: 12, left: isMe ? 64 : 16, right: isMe ? 16 : 64),
+      child: GestureDetector(
+        onHorizontalDragEnd: (details) {
+          if (details.primaryVelocity != null &&
+              details.primaryVelocity! < -300) {
+            HapticFeedback.lightImpact();
+            _onReply(message);
+          }
+        },
+        onLongPress: () => _showMessageActions(message),
+        child: Row(
+          mainAxisAlignment:
+              isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            if (!isMe && widget.isGroup)
-              Padding(
-                padding: const EdgeInsets.only(left: 4, bottom: 4),
-                child: StreamBuilder<DocumentSnapshot>(
-                  stream: FirebaseFirestore.instance
-                      .collection('users')
-                      .doc(message.senderId)
-                      .snapshots(),
-                  builder: (context, userSnap) {
-                    final name = (userSnap.data?.data()
-                            as Map<String, dynamic>?)?['displayName'] ??
-                        'User';
-                    return Text(
-                      name,
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.5),
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    );
-                  },
+            if (!isMe && widget.isGroup) ...[
+              CircleAvatar(
+                radius: 12,
+                backgroundColor: AppTheme.accentCyan.withOpacity(0.2),
+                child: Text(
+                  message.senderName?[0].toUpperCase() ?? '?',
+                  style: const TextStyle(
+                      color: AppTheme.accentCyan,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold),
                 ),
               ),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 500),
-              margin: const EdgeInsets.symmetric(vertical: 4),
-              padding: isImage && !message.deletedForEveryone
-                  ? const EdgeInsets.all(6)
-                  : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: isMe
-                  ? BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: isHighlighted
-                            ? [
-                                AppTheme.accentRose.withOpacity(0.8),
-                                AppTheme.accentRose.withOpacity(0.6)
-                              ]
-                            : [
-                                AppTheme.accentIndigo,
-                                const Color(0xFF818CF8),
-                              ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(20),
-                        topRight: Radius.circular(20),
-                        bottomLeft: Radius.circular(20),
-                      ),
-                      boxShadow: AppTheme.neonGlow(isHighlighted
-                          ? AppTheme.accentRose
-                          : AppTheme.accentIndigo),
-                    )
-                  : AppTheme.glassDecoration(
-                      opacity: isHighlighted ? 0.3 : 0.1,
-                      borderColor: isHighlighted ? AppTheme.accentRose : null,
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(20),
-                        topRight: Radius.circular(20),
-                        bottomRight: Radius.circular(20),
-                      ),
-                    ),
-              constraints: BoxConstraints(
-                  maxWidth: MediaQuery.of(context).size.width * 0.75),
-              child: Column(
-                crossAxisAlignment:
-                    isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: Stack(
+                clipBehavior: Clip.none,
                 children: [
-                  if (message.replyToId != null && !message.isDeleted)
-                    GestureDetector(
-                      onTap: () => _scrollToMessage(message.replyToId!),
-                      child: _buildReplyInBubble(message),
+                  ClipRRect(
+                    borderRadius: BorderRadius.only(
+                      topLeft: const Radius.circular(20),
+                      topRight: const Radius.circular(20),
+                      bottomLeft: Radius.circular(isMe ? 20 : 0),
+                      bottomRight: Radius.circular(isMe ? 0 : 20),
                     ),
-                  if (message.isDeleted)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.block_rounded,
-                            size: 14, color: Colors.white.withOpacity(0.4)),
-                        const SizedBox(width: 6),
-                        Text(
-                          'This message was deleted',
-                          style: TextStyle(
-                            fontStyle: FontStyle.italic,
-                            color: Colors.white.withOpacity(0.4),
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    )
-                  else if (isImage)
-                    GestureDetector(
-                      onTap: () => _showFullScreenImage(NetworkImage(text),
-                          title: 'Photo',
-                          heroTag: 'media_${message.messageId}'),
-                      child: Hero(
-                        tag: 'media_${message.messageId}',
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: Image.network(
-                            text,
-                            width: 240,
-                            height: 240,
-                            fit: BoxFit.cover,
-                            loadingBuilder: (context, child, loadingProgress) {
-                              if (loadingProgress == null) return child;
-                              return Container(
-                                width: 240,
-                                height: 240,
-                                color: Colors.white.withOpacity(0.05),
-                                child: const Center(
-                                  child: CircularProgressIndicator(
-                                      color: AppTheme.accentIndigo),
-                                ),
-                              );
-                            },
-                            errorBuilder: (context, error, stackTrace) {
-                              return Container(
-                                width: 240,
-                                height: 240,
-                                color: AppTheme.accentRose.withOpacity(0.1),
-                                child: const Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.error_outline_rounded,
-                                        color: AppTheme.accentRose),
-                                    SizedBox(height: 8),
-                                    Text(
-                                      'Failed to load image',
-                                      style: TextStyle(
-                                          color: AppTheme.accentRose,
-                                          fontSize: 12),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    )
-                  else if (message.type == MessageType.file)
-                    GestureDetector(
-                      onTap: () => _openFile(text),
+                    child: BackdropFilter(
+                      filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
                       child: Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.05),
-                          borderRadius: BorderRadius.circular(16),
+                          color: isMe
+                              ? const Color(0xCC1a1a2e)
+                              : const Color(0xB3121220),
+                          borderRadius: BorderRadius.only(
+                            topLeft: const Radius.circular(20),
+                            topRight: const Radius.circular(20),
+                            bottomLeft: Radius.circular(isMe ? 20 : 0),
+                            bottomRight: Radius.circular(isMe ? 0 : 20),
+                          ),
+                          border: Border.all(
+                            color: isHighlighted
+                                ? AppTheme.accentRose
+                                : (isMe
+                                    ? AppTheme.accentIndigo.withOpacity(0.4)
+                                    : Colors.white.withOpacity(0.15)),
+                          ),
                         ),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: AppTheme.accentIndigo.withOpacity(0.2),
-                                shape: BoxShape.circle,
+                            if (!isMe && widget.isGroup)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Text(
+                                  message.senderName ?? 'User',
+                                  style: const TextStyle(
+                                      color: AppTheme.accentCyan,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11),
+                                ),
                               ),
-                              child: const Icon(Icons.description_rounded,
-                                  color: AppTheme.accentIndigo, size: 24),
-                            ),
-                            const SizedBox(width: 12),
-                            Flexible(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    message.fileName ?? 'Document',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 14),
-                                  ),
-                                  Text(
-                                    'File',
-                                    style: TextStyle(
-                                        color: Colors.white.withOpacity(0.3),
-                                        fontSize: 12),
+                            if (message.replyToId != null)
+                              _buildReplyInBubble(message),
+                            if (message.isDeleted)
+                              Text(
+                                message.deletedForEveryone
+                                    ? 'This message was deleted'
+                                    : 'You deleted this message',
+                                style: TextStyle(
+                                    color: Colors.white.withOpacity(0.3),
+                                    fontSize: 14,
+                                    fontStyle: FontStyle.italic),
+                              )
+                            else if (isImage)
+                              if (message.isViewOnce)
+                                _buildViewOnceImage(message, text)
+                              else
+                                _buildStandardImage(message, text)
+                            else if (message.type == MessageType.file)
+                              _buildFileBubble(message, text)
+                            else
+                              Text(
+                                text,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    height: 1.4),
+                              ),
+                            const SizedBox(height: 4),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _formatTime(message.timestamp),
+                                  style: TextStyle(
+                                      color: Colors.white.withOpacity(0.4),
+                                      fontSize: 10),
+                                ),
+                                if (isMe && !message.isDeleted) ...[
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    message.isRead
+                                        ? Icons.done_all_rounded
+                                        : (message.deliveredAt != null
+                                            ? Icons.done_all_rounded
+                                            : Icons.done_rounded),
+                                    size: 16,
+                                    color: message.isRead
+                                        ? AppTheme.accentCyan
+                                        : Colors.white.withOpacity(0.4),
                                   ),
                                 ],
-                              ),
+                              ],
                             ),
                           ],
                         ),
                       ),
-                    )
-                  else
-                    Text(
-                      text,
-                      style: const TextStyle(
-                          color: Colors.white, fontSize: 16, height: 1.4),
                     ),
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _formatTime(message.timestamp),
-                        style: TextStyle(
-                            color: Colors.white.withOpacity(0.4), fontSize: 10),
-                      ),
-                      if (isMe && !message.isDeleted) ...[
-                        const SizedBox(width: 4),
-                        Icon(
-                          message.isRead
-                              ? Icons.done_all_rounded
-                              : (message.deliveredAt != null
-                                  ? Icons.done_all_rounded
-                                  : Icons.done_rounded),
-                          size: 16,
-                          color: message.isRead
-                              ? AppTheme.accentCyan
-                              : Colors.white.withOpacity(0.4),
-                        ),
-                      ],
-                    ],
                   ),
+                  if (message.reactions != null &&
+                      message.reactions!.isNotEmpty)
+                    Positioned(
+                      bottom: -10,
+                      right: isMe ? 10 : null,
+                      left: !isMe ? 10 : null,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF2A2A2A),
+                          borderRadius: BorderRadius.circular(12),
+                          border:
+                              Border.all(color: Colors.white.withOpacity(0.1)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.2),
+                              blurRadius: 4,
+                              offset: const Offset(0, 2),
+                            )
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: message.reactions!.entries.map((e) {
+                            return Text(e.value,
+                                style: const TextStyle(fontSize: 14));
+                          }).toList(),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildViewOnceImage(ChatMessage message, String text) {
+    return GestureDetector(
+      onTap: message.isViewed
+          ? null
+          : () async {
+              final ids = [
+                FirebaseAuth.instance.currentUser!.uid,
+                widget.receiverId
+              ];
+              ids.sort();
+              final chatRoomId = ids.join('_');
+
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => FullScreenImage(
+                    image: NetworkImage(text),
+                    heroTag: 'media_${message.messageId}',
+                    title: 'View Once Photo',
+                    imageUrl: text,
+                  ),
+                ),
+              );
+
+              String actualRoomId =
+                  widget.isGroup ? widget.receiverId : chatRoomId;
+              _chatService.markMessageAsViewed(actualRoomId, message.messageId!,
+                  isGroup: widget.isGroup);
+            },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.05),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white.withOpacity(0.1)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: (message.isViewed ? Colors.grey : AppTheme.accentCyan)
+                    .withOpacity(0.2),
+                shape: BoxShape.circle,
+              ),
+              child: Text(
+                "1",
+                style: TextStyle(
+                  color: message.isViewed ? Colors.grey : AppTheme.accentCyan,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              message.isViewed ? 'Opened' : 'Photo',
+              style: TextStyle(
+                color: message.isViewed ? Colors.white38 : Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStandardImage(ChatMessage message, String text) {
+    return GestureDetector(
+      onTap: () => _showFullScreenImage(NetworkImage(text),
+          title: 'Photo',
+          heroTag: 'media_${message.messageId}',
+          imageUrl: text),
+      child: Hero(
+        tag: 'media_${message.messageId}',
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: 250,
+            maxHeight: 300,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: Image.network(
+              text,
+              width: 250,
+              height: 200,
+              fit: BoxFit.cover,
+              loadingBuilder: (context, child, loadingProgress) {
+                if (loadingProgress == null) return child;
+                return Container(
+                  width: 250,
+                  height: 200,
+                  color: Colors.white.withOpacity(0.05),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      value: loadingProgress.expectedTotalBytes != null
+                          ? loadingProgress.cumulativeBytesLoaded /
+                              loadingProgress.expectedTotalBytes!
+                          : null,
+                      color: AppTheme.accentCyan,
+                    ),
+                  ),
+                );
+              },
+              errorBuilder: (context, error, stackTrace) {
+                return Container(
+                  width: 250,
+                  height: 200,
+                  color: AppTheme.accentRose.withOpacity(0.1),
+                  child: const Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.error_outline_rounded,
+                          color: AppTheme.accentRose),
+                      SizedBox(height: 8),
+                      Text(
+                        'Failed to load image',
+                        style:
+                            TextStyle(color: AppTheme.accentRose, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFileBubble(ChatMessage message, String text) {
+    return Container(
+      constraints:
+          BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.7),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: Container(
+            decoration: BoxDecoration(
+              color: const Color(0xCC1a1a2e),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: Colors.white.withOpacity(0.1),
+                width: 1,
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GestureDetector(
+                  onTap: () => _openFile(text),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16.0),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppTheme.accentIndigo.withOpacity(0.2),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.insert_drive_file_rounded,
+                            color: AppTheme.accentIndigo,
+                            size: 28,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                message.fileName ?? 'Document',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Tap to preview',
+                                style: TextStyle(
+                                  color: Colors.white.withOpacity(0.4),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Container(
+                  height: 1,
+                  color: Colors.white.withOpacity(0.05),
+                ),
+                InkWell(
+                  onTap: () => FileHelper.downloadFile(
+                    context,
+                    text,
+                    message.fileName ?? 'document.pdf',
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        vertical: 12, horizontal: 16),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.download_for_offline_rounded,
+                          size: 20,
+                          color: AppTheme.accentCyan.withOpacity(0.8),
+                        ),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'DOWNLOAD',
+                          style: TextStyle(
+                            color: AppTheme.accentCyan,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -838,43 +1297,33 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     );
   }
 
-  Widget _buildCircularAction(
-      IconData icon, String label, Color color, VoidCallback onTap) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        GestureDetector(
-          onTap: () {
-            Navigator.pop(context);
-            onTap();
-          },
-          child: Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: color.withOpacity(0.3),
-                  blurRadius: 12,
-                  spreadRadius: 2,
-                )
-              ],
-            ),
-            child: Icon(icon, color: Colors.white, size: 24),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          label,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
+  Widget _buildReactionPicker(ChatMessage message) {
+    final emojis = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+    final ids = [FirebaseAuth.instance.currentUser!.uid, widget.receiverId];
+    ids.sort();
+    final chatRoomId = ids.join('_');
+    final actualRoomId = widget.isGroup ? widget.receiverId : chatRoomId;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: emojis.map((emoji) {
+          return InkWell(
+            onTap: () {
+              Navigator.pop(context);
+              _chatService.addReaction(
+                actualRoomId,
+                message.messageId!,
+                FirebaseAuth.instance.currentUser!.uid,
+                emoji,
+                isGroup: widget.isGroup,
+              );
+            },
+            child: Text(emoji, style: const TextStyle(fontSize: 28)),
+          );
+        }).toList(),
+      ),
     );
   }
 
@@ -884,96 +1333,86 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
 
     final isMe = message.senderId == FirebaseAuth.instance.currentUser!.uid;
 
-    showDialog(
+    showModalBottomSheet(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.85),
-      builder: (context) => Stack(
-        children: [
-          // Background blur
-          Positioned.fill(
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-              child: Container(color: Colors.transparent),
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1A1A1A).withOpacity(0.95),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+          border: Border.all(color: Colors.white.withOpacity(0.1)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
-          ),
-          // Actions Cluster
-          Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _buildCircularAction(
-                      Icons.edit_rounded,
-                      'Edit',
-                      const Color(0xFF5D5D5D),
-                      () => _onEdit(message),
-                    )
-                        .animate()
-                        .scale(duration: 300.ms, curve: Curves.easeOutBack)
-                        .fadeIn(duration: 200.ms),
-                    const SizedBox(width: 25),
-                    _buildCircularAction(
-                      Icons.reply_rounded,
-                      'Reply',
-                      const Color(0xFF2C9AFF),
-                      () => _onReply(message),
-                    )
-                        .animate(delay: 100.ms)
-                        .scale(duration: 300.ms, curve: Curves.easeOutBack)
-                        .fadeIn(duration: 200.ms),
-                  ],
-                ),
-                const SizedBox(height: 30),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _buildCircularAction(
-                      Icons.delete_outline_rounded,
-                      'Me',
-                      const Color(0xFFFF5252),
-                      () => _chatService.deleteMessage(
-                          widget.receiverId,
-                          FirebaseAuth.instance.currentUser!.uid,
-                          message.messageId!,
-                          false,
-                          isGroup: widget.isGroup),
-                    )
-                        .animate(delay: 200.ms)
-                        .scale(duration: 300.ms, curve: Curves.easeOutBack)
-                        .fadeIn(duration: 200.ms),
-                    if (isMe) ...[
-                      const SizedBox(width: 25),
-                      _buildCircularAction(
-                        Icons.delete_forever_rounded,
-                        'Both',
-                        const Color(0xFFD32F2F),
-                        () => _chatService.deleteMessage(
-                            widget.receiverId,
-                            FirebaseAuth.instance.currentUser!.uid,
-                            message.messageId!,
-                            true,
-                            isGroup: widget.isGroup),
-                      )
-                          .animate(delay: 300.ms)
-                          .scale(duration: 300.ms, curve: Curves.easeOutBack)
-                          .fadeIn(duration: 200.ms),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 100), // Push up slightly for readability
-              ],
+            _buildReactionPicker(message),
+            const Divider(color: Colors.white10),
+            if (isMe)
+              ListTile(
+                leading: const Icon(Icons.edit_rounded, color: Colors.blue),
+                title: const Text('Edit Message',
+                    style: TextStyle(color: Colors.white)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _onEdit(message);
+                },
+              ),
+            ListTile(
+              leading:
+                  const Icon(Icons.reply_rounded, color: AppTheme.accentCyan),
+              title: const Text('Reply', style: TextStyle(color: Colors.white)),
+              onTap: () {
+                Navigator.pop(context);
+                _onReply(message);
+              },
             ),
-          ),
-          // Close area
-          Positioned.fill(
-            child: GestureDetector(
-              onTap: () => Navigator.pop(context),
-              child: Container(color: Colors.transparent),
-            ),
-          ),
-        ],
+            if (isMe || !widget.isGroup) // Delete for me
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded,
+                    color: Colors.redAccent),
+                title: const Text('Delete for Me',
+                    style: TextStyle(color: Colors.white)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _chatService.deleteMessage(
+                    widget.receiverId,
+                    FirebaseAuth.instance.currentUser!.uid,
+                    message.messageId!,
+                    false,
+                    isGroup: widget.isGroup,
+                  );
+                },
+              ),
+            if (isMe)
+              ListTile(
+                leading:
+                    const Icon(Icons.delete_forever_rounded, color: Colors.red),
+                title: const Text('Delete for Everyone',
+                    style: TextStyle(color: Colors.white)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _chatService.deleteMessage(
+                    widget.receiverId,
+                    FirebaseAuth.instance.currentUser!.uid,
+                    message.messageId!,
+                    true,
+                    isGroup: widget.isGroup,
+                  );
+                },
+              ),
+            const SizedBox(height: 20),
+          ],
+        ),
       ),
     );
   }
@@ -1092,13 +1531,13 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                   height: 16,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: AppTheme.accentIndigo,
+                    color: AppTheme.textPrimary,
                   ),
                 ),
                 SizedBox(width: 12),
                 Text(
                   'Uploading file...',
-                  style: TextStyle(color: AppTheme.accentIndigo, fontSize: 12),
+                  style: TextStyle(color: AppTheme.textPrimary, fontSize: 12),
                 ),
               ],
             ),
@@ -1123,11 +1562,29 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                     children: [
                       IconButton(
                         onPressed: () {
+                          setState(() {
+                            _showEmojiPicker = !_showEmojiPicker;
+                            if (_showEmojiPicker) {
+                              _focusNode.unfocus();
+                            } else {
+                              _focusNode.requestFocus();
+                            }
+                          });
+                        },
+                        icon: Icon(
+                          _showEmojiPicker
+                              ? Icons.keyboard_rounded
+                              : Icons.emoji_emotions_outlined,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () {
                           HapticFeedback.lightImpact();
                           _sendImage();
                         },
                         icon: const Icon(Icons.add_photo_alternate_rounded,
-                            color: AppTheme.accentIndigo),
+                            color: AppTheme.textPrimary),
                       ),
                       IconButton(
                         onPressed: () {
@@ -1135,20 +1592,27 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                           _pickAndSendFile();
                         },
                         icon: const Icon(Icons.attach_file_rounded,
-                            color: AppTheme.accentIndigo),
+                            color: AppTheme.textPrimary),
                       ),
                       Expanded(
                         child: TextField(
                           controller: _messageController,
+                          focusNode: _focusNode,
                           style: const TextStyle(color: Colors.white),
-                          decoration: InputDecoration(
+                          decoration: const InputDecoration(
                             hintText: 'Message...',
-                            hintStyle:
-                                TextStyle(color: Colors.white.withOpacity(0.3)),
+                            hintStyle: TextStyle(color: Colors.white),
                             border: InputBorder.none,
                             contentPadding:
                                 const EdgeInsets.symmetric(horizontal: 12),
                           ),
+                          onTap: () {
+                            if (_showEmojiPicker) {
+                              setState(() {
+                                _showEmojiPicker = false;
+                              });
+                            }
+                          },
                           onSubmitted: (_) {
                             HapticFeedback.lightImpact();
                             _sendMessage();
@@ -1181,6 +1645,17 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
             ],
           ),
         ),
+        if (_showEmojiPicker)
+          SizedBox(
+            height: 250,
+            child: EmojiPicker(
+              textEditingController: _messageController,
+              config: const Config(
+                height: 250,
+                checkPlatformCompatibility: true,
+              ),
+            ),
+          ),
       ],
     ).animate().fadeIn(delay: 400.ms).slideY(begin: 0.3);
   }

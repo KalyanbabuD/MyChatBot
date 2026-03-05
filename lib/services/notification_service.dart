@@ -6,101 +6,118 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
+import '../firebase_options.dart';
+
 class NotificationService {
-  final FirebaseMessaging _fcm = FirebaseMessaging.instance;
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  FirebaseMessaging get _fcm => FirebaseMessaging.instance;
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
+
   final FlutterLocalNotificationsPlugin _localNotifications =
-      FlutterLocalNotificationsPlugin();
+  FlutterLocalNotificationsPlugin();
 
   static const String channelId = 'chat_messages';
   static const String channelName = 'Chat Messages';
 
   static final NotificationService _instance = NotificationService._internal();
+
   factory NotificationService() => _instance;
+
   NotificationService._internal();
 
-  // Store the current token locally to avoid redundant writes
   String? _currentToken;
 
-  // Initialize notifications
+  /// Initialize notification service
   Future<void> init(GlobalKey<NavigatorState> navigatorKey) async {
-    if (kIsWeb) {
-      return; // FCM initialization on Web differs and needs service worker config
-    }
+    if (kIsWeb) return;
 
-    // 1. Request Permission
+    /// Request notification permission
     NotificationSettings settings = await _fcm.requestPermission(
       alert: true,
       badge: true,
       sound: true,
     );
 
-    if (settings.authorizationStatus == AuthorizationStatus.authorized) {
-      // 2. Initial token check and start listeners
-      _setupTokenListeners(navigatorKey);
+    if (settings.authorizationStatus != AuthorizationStatus.authorized) {
+      debugPrint("Notification permission denied");
+      return;
+    }
 
-      // Original token check (still useful for immediate init if already logged in)
-      String? token = await _fcm.getToken();
-      if (token != null) {
-        _currentToken = token;
-        _saveTokenToFirestore(token);
-      }
+    /// Setup token listeners
+    _setupTokenListeners();
 
-      // 3. Setup Local Notifications
-      const AndroidInitializationSettings initializationSettingsAndroid =
-          AndroidInitializationSettings('@mipmap/ic_launcher');
-      const InitializationSettings initializationSettings =
-          InitializationSettings(android: initializationSettingsAndroid);
-      await _localNotifications.initialize(
-        initializationSettings,
-        onDidReceiveNotificationResponse: (details) {
-          if (details.payload != null) {
-            _handleMessage({'senderId': details.payload!}, navigatorKey);
-          }
-        },
-      );
+    /// Get initial token
+    String? token = await _fcm.getToken();
 
-      // 5. Handle Foreground Messages
-      FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-        _showLocalNotification(message);
-      });
+    if (token != null) {
+      _currentToken = token;
+      await _saveTokenToFirestore(token);
+    }
 
-      // 6. Handle App Opened from Notification (when backgrounded)
-      FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-        if (message.data['senderId'] != null) {
-          _handleMessage(message.data, navigatorKey);
+    /// Initialize local notifications
+    const AndroidInitializationSettings androidInit =
+    AndroidInitializationSettings('@mipmap/ic_launcher');
+
+    const InitializationSettings initSettings =
+    InitializationSettings(android: androidInit);
+
+    await _localNotifications.initialize(
+      initSettings,
+      onDidReceiveNotificationResponse: (details) {
+        if (details.payload != null) {
+          _handleMessage(
+            {'senderId': details.payload!},
+            navigatorKey,
+          );
         }
-      });
+      },
+    );
 
-      RemoteMessage? initialMessage = await _fcm.getInitialMessage();
-      if (initialMessage != null && initialMessage.data['senderId'] != null) {
-        _handleMessage(initialMessage.data, navigatorKey);
+    /// Foreground message
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      _showLocalNotification(message);
+    });
+
+    /// When app opened from notification
+    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+      if (message.data['senderId'] != null) {
+        _handleMessage(message.data, navigatorKey);
       }
+    });
+
+    /// When app launched from terminated state
+    RemoteMessage? initialMessage = await _fcm.getInitialMessage();
+
+    if (initialMessage != null && initialMessage.data['senderId'] != null) {
+      _handleMessage(initialMessage.data, navigatorKey);
     }
   }
 
-  // Save FCM token to Firestore
+  /// Save FCM token in Firestore
   Future<void> _saveTokenToFirestore(String token) async {
     User? user = FirebaseAuth.instance.currentUser;
+
     if (user != null) {
-      debugPrint("Saving FCM Token for user ${user.uid}");
       await _db.collection('users').doc(user.uid).set({
         'fcmToken': token,
       }, SetOptions(merge: true));
+
+      debugPrint("FCM token saved for user ${user.uid}");
     }
   }
 
-  void _setupTokenListeners(GlobalKey<NavigatorState> navigatorKey) {
-    // Listen for token refreshes
+  /// Listen for token refresh and login events
+  void _setupTokenListeners() {
+    /// Token refresh
     _fcm.onTokenRefresh.listen((newToken) {
       _currentToken = newToken;
       _saveTokenToFirestore(newToken);
     });
 
-    // Listen for auth state changes to save token when user logs in
+    /// User login listener
     FirebaseAuth.instance.authStateChanges().listen((user) async {
       if (user != null) {
         String? token = _currentToken ?? await _fcm.getToken();
+
         if (token != null) {
           _currentToken = token;
           _saveTokenToFirestore(token);
@@ -109,40 +126,44 @@ class NotificationService {
     });
   }
 
-  // Show local notification for foreground messages
+  /// Show local notification when app is in foreground
   Future<void> _showLocalNotification(RemoteMessage message) async {
-    const AndroidNotificationDetails androidPlatformChannelSpecifics =
-        AndroidNotificationDetails(
+    const AndroidNotificationDetails androidDetails =
+    AndroidNotificationDetails(
       channelId,
       channelName,
       channelDescription: 'Notifications for new chat messages',
       importance: Importance.max,
       priority: Priority.high,
     );
-    const NotificationDetails platformChannelSpecifics =
-        NotificationDetails(android: androidPlatformChannelSpecifics);
+
+    const NotificationDetails details =
+    NotificationDetails(android: androidDetails);
 
     await _localNotifications.show(
       message.hashCode,
-      message.notification?.title ?? 'New Message',
-      message.notification?.body ?? '',
-      platformChannelSpecifics,
+      message.notification?.title ?? "New Message",
+      message.notification?.body ?? "",
+      details,
       payload: message.data['senderId'],
     );
   }
 
-  // Logic to navigate to a specific chat (Deep Linking)
+  /// Navigate to chat screen
   void _handleMessage(
-      Map<String, dynamic> data, GlobalKey<NavigatorState> navigatorKey) async {
+      Map<String, dynamic> data,
+      GlobalKey<NavigatorState> navigatorKey,
+      ) async {
     final String? senderId = data['senderId'];
     String? senderName = data['senderName'];
 
     if (senderId == null) return;
 
-    // If name is missing, try to fetch it from Firestore
+    /// Fetch sender name if not available
     if (senderName == null || senderName.isEmpty) {
       try {
         final doc = await _db.collection('users').doc(senderId).get();
+
         if (doc.exists) {
           senderName = doc.data()?['displayName'];
         }
@@ -151,8 +172,9 @@ class NotificationService {
       }
     }
 
-    // Wait for the navigator to be ready
+    /// Wait for navigator
     int attempts = 0;
+
     while (navigatorKey.currentState == null && attempts < 10) {
       await Future.delayed(const Duration(milliseconds: 500));
       attempts++;
@@ -168,15 +190,12 @@ class NotificationService {
   }
 }
 
-// Background handler must be top-level
+/// Background message handler
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  // Wait for Firebase to initialize before handling the message
-  await Firebase.initializeApp();
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
 
-  // Handle data-only messages manually if needed
-  if (message.notification == null) {
-    // You could show a local notification here if it's a data-only message
-    debugPrint("Handling background data message: ${message.data}");
-  }
+  debugPrint("Background message received: ${message.data}");
 }

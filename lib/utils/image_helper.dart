@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'dart:ui' as ui;
+import 'file_helper.dart';
 
 /// Helper to get an [ImageProvider] from a [photoUrl] string.
 /// Handles both standard URLs (e.g., from Google Sign-In) and Base64 strings (e.g., from manual uploads).
@@ -28,6 +29,7 @@ class FullScreenImage extends StatelessWidget {
   final String title;
   final String heroTag;
   final VoidCallback? onEdit;
+  final String? imageUrl;
 
   const FullScreenImage({
     super.key,
@@ -35,6 +37,7 @@ class FullScreenImage extends StatelessWidget {
     required this.heroTag,
     this.title = 'Profile picture',
     this.onEdit,
+    this.imageUrl,
   });
 
   @override
@@ -70,6 +73,16 @@ class FullScreenImage extends StatelessWidget {
                     // Share functionality could be implemented here
                   },
                 ),
+                if (imageUrl != null)
+                  IconButton(
+                    icon:
+                        const Icon(Icons.download_rounded, color: Colors.white),
+                    onPressed: () {
+                      HapticFeedback.heavyImpact();
+                      FileHelper.downloadFile(context, imageUrl!,
+                          'downloaded_image_${DateTime.now().millisecondsSinceEpoch}.jpg');
+                    },
+                  ),
               ],
             ),
           ),

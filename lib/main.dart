@@ -1,29 +1,33 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+
+import 'firebase_options.dart';
+import 'services/notification_service.dart';
+
 import 'screens/auth_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/chat_detail_screen.dart';
-import 'firebase_options.dart';
-import 'services/notification_service.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'screens/splash_screen.dart';
+
 import 'utils/app_theme.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialize Firebase
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  // Initialize Notifications
-  final notificationService = NotificationService();
-
-  // Register background handler early (must be top-level function)
+  // Register background message handler
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
+  // Initialize notification service
+  final notificationService = NotificationService();
   await notificationService.init(navigatorKey);
 
   runApp(const ChatBotApp());
@@ -69,9 +73,11 @@ class AuthGate extends StatelessWidget {
             body: Center(child: CircularProgressIndicator()),
           );
         }
+
         if (snapshot.hasData) {
           return const HomeScreen();
         }
+
         return const AuthScreen();
       },
     );

@@ -16,6 +16,11 @@ class ChatMessage {
   final String? replyToId;
   final String? replyToText;
   final String? fileName;
+  final String? senderName;
+  final bool isViewOnce;
+  final bool isViewed;
+  final Map<String, String>? reactions;
+  final bool isEdited;
 
   ChatMessage({
     this.messageId,
@@ -31,6 +36,11 @@ class ChatMessage {
     this.replyToId,
     this.replyToText,
     this.fileName,
+    this.senderName,
+    this.isViewOnce = false,
+    this.isViewed = false,
+    this.reactions,
+    this.isEdited = false,
   });
 
   Map<String, dynamic> toMap() {
@@ -47,6 +57,11 @@ class ChatMessage {
       'replyToId': replyToId,
       'replyToText': replyToText,
       'fileName': fileName,
+      'senderName': senderName,
+      'isViewOnce': isViewOnce,
+      'isViewed': isViewed,
+      'reactions': reactions,
+      'isEdited': isEdited,
     };
   }
 
@@ -64,6 +79,13 @@ class ChatMessage {
       replyToId: map['replyToId'],
       replyToText: map['replyToText'],
       fileName: map['fileName'],
+      senderName: map['senderName'],
+      isViewOnce: map['isViewOnce'] ?? false,
+      isViewed: map['isViewed'] ?? false,
+      reactions: map['reactions'] != null
+          ? Map<String, String>.from(map['reactions'])
+          : null,
+      isEdited: map['isEdited'] ?? false,
       type: MessageType.values.firstWhere(
         (e) => e.name == (map['type'] ?? 'text'),
         orElse: () => MessageType.text,
