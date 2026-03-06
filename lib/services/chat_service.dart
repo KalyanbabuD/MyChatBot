@@ -32,6 +32,55 @@ class ChatService {
     await groupRef.set(group.toMap());
   }
 
+  /// Delete a group (admin only). Deletes all messages + the group doc.
+  Future<void> deleteGroup(String groupId) async {
+    // Delete all messages in the group
+    final messagesSnapshot = await _db
+        .collection('groups')
+        .doc(groupId)
+        .collection('messages')
+        .get();
+
+    final batch = _db.batch();
+    for (final doc in messagesSnapshot.docs) {
+      batch.delete(doc.reference);
+    }
+    await batch.commit();
+
+    // Delete the group document
+    await _db.collection('groups').doc(groupId).delete();
+
+    debugPrint(
+        '[CHAT] 🗑️ Group $groupId deleted with ${messagesSnapshot.docs.length} messages');
+  }
+
+  /// Delete a P2P chat room and all its messages
+  Future<void> deleteChat(String otherUserId) async {
+    final currentUserId = FirebaseAuth.instance.currentUser!.uid;
+    final ids = [currentUserId, otherUserId];
+    ids.sort();
+    final chatRoomId = ids.join('_');
+
+    // Delete all messages
+    final messagesSnapshot = await _db
+        .collection('chat_rooms')
+        .doc(chatRoomId)
+        .collection('messages')
+        .get();
+
+    final batch = _db.batch();
+    for (final doc in messagesSnapshot.docs) {
+      batch.delete(doc.reference);
+    }
+    await batch.commit();
+
+    // Delete the chat room doc
+    await _db.collection('chat_rooms').doc(chatRoomId).delete();
+
+    debugPrint(
+        '[CHAT] Deleted P2P chat $chatRoomId (${messagesSnapshot.docs.length} messages)');
+  }
+
   Stream<List<GroupChat>> getGroupsStream() {
     final userId = FirebaseAuth.instance.currentUser!.uid;
     return _db
@@ -82,9 +131,32 @@ class ChatService {
 
   Future<void> leaveGroup(String groupId) async {
     final userId = FirebaseAuth.instance.currentUser!.uid;
+    final groupDoc = await _db.collection('groups').doc(groupId).get();
+    if (!groupDoc.exists) return;
+
+    final data = groupDoc.data()!;
+    final members = List<String>.from(data['members'] ?? []);
+    final admins = List<String>.from(data['admins'] ?? []);
+
+    // Remove user from members and admins
+    members.remove(userId);
+    admins.remove(userId);
+
+    // If no members left, delete the group
+    if (members.isEmpty) {
+      await deleteGroup(groupId);
+      return;
+    }
+
+    // If user was the last admin, promote the first remaining member
+    if (admins.isEmpty && members.isNotEmpty) {
+      admins.add(members.first);
+      debugPrint('[CHAT] Admin left → auto-promoted ${members.first} to admin');
+    }
+
     await _db.collection('groups').doc(groupId).update({
-      'members': FieldValue.arrayRemove([userId]),
-      'admins': FieldValue.arrayRemove([userId]),
+      'members': members,
+      'admins': admins,
     });
   }
 
@@ -206,6 +278,27 @@ class ChatService {
             type: MessageType.text,
             replyToId: replyToId,
             replyToText: replyToText,
+          ).toMap(),
+        );
+  }
+
+  /// Send a location request message in chat
+  Future<void> sendLocationRequestMessage(
+      String receiverId, String senderId, String sessionId) async {
+    final List<String> ids = [senderId, receiverId];
+    ids.sort();
+    final String chatRoomId = ids.join('_');
+
+    await _db
+        .collection('chat_rooms')
+        .doc(chatRoomId)
+        .collection('messages')
+        .add(
+          ChatMessage(
+            senderId: senderId,
+            text: sessionId, // Store session ID as text (not encrypted)
+            timestamp: Timestamp.now(),
+            type: MessageType.locationRequest,
           ).toMap(),
         );
   }

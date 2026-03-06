@@ -73,7 +73,9 @@ class _AIChatTabState extends State<AIChatTab> {
                     itemCount: docs.length,
                     itemBuilder: (context, index) {
                       final data = docs[index].data() as Map<String, dynamic>;
+                      final isNewest = index == docs.length - 1;
                       return MessageBubble(
+                        isNewest: isNewest,
                         message: AIChatMessage(
                           text: data['text'] ?? '',
                           isUser: data['isUser'] ?? false,
@@ -184,7 +186,13 @@ class AIChatMessage {
 
 class MessageBubble extends StatelessWidget {
   final AIChatMessage message;
-  const MessageBubble({super.key, required this.message});
+  final bool isNewest;
+
+  const MessageBubble({
+    super.key,
+    required this.message,
+    this.isNewest = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -223,18 +231,18 @@ class MessageBubble extends StatelessWidget {
               ),
         constraints:
             BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
-        child: isUser
-            ? MarkdownBody(
+        child: (!isUser && isNewest)
+            ? TypewriterMarkdown(
+                text: message.text,
+                style: const TextStyle(
+                    color: Colors.white, fontSize: 16, height: 1.5),
+              )
+            : MarkdownBody(
                 data: message.text,
                 styleSheet: MarkdownStyleSheet(
                   p: const TextStyle(
                       color: Colors.white, fontSize: 16, height: 1.5),
                 ),
-              )
-            : TypewriterMarkdown(
-                text: message.text,
-                style: const TextStyle(
-                    color: Colors.white, fontSize: 16, height: 1.5),
               ),
       ),
     );
@@ -267,11 +275,12 @@ class _TypewriterMarkdownState extends State<TypewriterMarkdown> {
   }
 
   void _startTyping() async {
-    while (_currentIndex < widget.text.length && mounted) {
+    final characters = widget.text.characters.toList();
+    while (_currentIndex < characters.length && mounted) {
       await Future.delayed(const Duration(milliseconds: 15));
       if (mounted) {
         setState(() {
-          _displayedText += widget.text[_currentIndex];
+          _displayedText += characters[_currentIndex];
           _currentIndex++;
         });
       }

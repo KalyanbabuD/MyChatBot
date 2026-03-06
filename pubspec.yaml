@@ -61,6 +61,10 @@ dependencies:
   crop_your_image: ^1.0.4
   emoji_picker_flutter: ^4.4.0
   gal: ^2.3.2
+  google_maps_flutter: ^2.6.1
+  geolocator: ^12.0.0
+  flutter_polyline_points: ^2.1.0
+  http: ^1.2.1
 
 dependency_overrides:
   firebase_core_platform_interface: 6.0.2

@@ -4,6 +4,7 @@ import 'create_group_screen.dart';
 import 'chat_list_tab.dart';
 import 'ai_chat_tab.dart';
 import 'profile_screen.dart';
+import 'live_map_screen.dart';
 
 import '../models/app_user.dart';
 import '../services/ai_service.dart';
@@ -13,15 +14,17 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../utils/app_theme.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final int initialTab;
+  const HomeScreen({super.key, this.initialTab = 0});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _currentIndex = 0;
-  final PageController _pageController = PageController();
+  late int _currentIndex = widget.initialTab;
+  late final PageController _pageController =
+      PageController(initialPage: widget.initialTab);
   final AuthService _authService = AuthService();
   final AIService _aiService = AIService();
   int _selectedFilterIndex = 0;
@@ -56,44 +59,53 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      extendBody: true,
-      body: Stack(
-        children: [
-          AppTheme.meshBackground(),
-          SafeArea(
-            bottom: false,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildHeader(),
-                Expanded(
-                  child: PageView(
-                    controller: _pageController,
-                    onPageChanged: _onPageChanged,
-                    children: [
-                      _buildChatsTab(),
-                      const AIChatTab(),
-                      const ProfileScreen(),
-                    ],
-                  ),
+    return PopScope(
+        canPop: _currentIndex == 0,
+        onPopInvoked: (didPop) {
+          if (didPop) return;
+          if (_currentIndex != 0) {
+            _onNavTap(0);
+          }
+        },
+        child: Scaffold(
+          extendBody: true,
+          body: Stack(
+            children: [
+              AppTheme.meshBackground(),
+              SafeArea(
+                bottom: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildHeader(),
+                    Expanded(
+                      child: PageView(
+                        controller: _pageController,
+                        onPageChanged: _onPageChanged,
+                        physics: const NeverScrollableScrollPhysics(),
+                        children: [
+                          _buildChatsTab(),
+                          const AIChatTab(),
+                          const LiveMapScreen(),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              Positioned(
+                left: 20,
+                right: 20,
+                bottom: 30,
+                child: AppTheme.glassCard(
+                  borderRadius: BorderRadius.circular(32),
+                  opacity: _currentIndex == 2 ? 0.85 : 0.12,
+                  child: _buildBottomNav(),
+                ),
+              ),
+            ],
           ),
-          Positioned(
-            left: 20,
-            right: 20,
-            bottom: 30,
-            child: AppTheme.glassCard(
-              borderRadius: BorderRadius.circular(32),
-              opacity: 0.12,
-              child: _buildBottomNav(),
-            ),
-          ),
-        ],
-      ),
-    );
+        ));
   }
 
   Widget _buildHeader() {
@@ -111,7 +123,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    _currentIndex == 0 ? 'Messages' : 'AI Assistant',
+                    _currentIndex == 0
+                        ? 'Messages'
+                        : _currentIndex == 1
+                            ? 'AI Assistant'
+                            : 'Live Map',
                     style: Theme.of(context).textTheme.displayLarge?.copyWith(
                           fontSize: 32,
                           height: 1.1,
@@ -147,7 +163,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     }),
                   const SizedBox(width: 12),
                   GestureDetector(
-                    onTap: () => _onNavTap(2),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => const ProfileScreen()),
+                      );
+                    },
                     child: Hero(
                       tag: 'profile_hero',
                       child: Container(
@@ -346,8 +368,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Icons.chat_bubble_rounded, 'Chats'),
               _navItem(1, Icons.auto_awesome_outlined,
                   Icons.auto_awesome_rounded, 'AI'),
-              _navItem(2, Icons.person_outline_rounded, Icons.person_rounded,
-                  'Profile'),
+              _navItem(2, Icons.map_outlined, Icons.map_rounded, 'Map'),
             ],
           ),
         ],

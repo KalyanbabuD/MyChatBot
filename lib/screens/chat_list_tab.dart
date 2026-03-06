@@ -229,7 +229,12 @@ class _ChatListTabState extends State<ChatListTab> {
           Timestamp? time =
               isGroup ? item['lastMessageTime'] : lastMsg?.timestamp;
 
-          return AppTheme.glassCard(
+          final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+          final isGroupAdmin = isGroup &&
+              currentUserId != null &&
+              (item['admins'] as List?)?.contains(currentUserId) == true;
+
+          Widget tile = AppTheme.glassCard(
             borderRadius: BorderRadius.circular(24),
             opacity: 0.06,
             child: ListTile(
@@ -355,6 +360,57 @@ class _ChatListTabState extends State<ChatListTab> {
                   if (!isGroup) _buildUnreadBadge(_chatService, id),
                 ],
               ),
+              onLongPress: () {
+                HapticFeedback.heavyImpact();
+                // For groups, only admins can delete
+                if (isGroup && !isGroupAdmin) return;
+
+                showDialog(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    backgroundColor: const Color(0xFF1A1A2E),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
+                    title: Text(
+                      isGroup ? 'Delete Group?' : 'Delete Chat?',
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    content: Text(
+                      isGroup
+                          ? 'This will permanently delete "$name" and all its messages for everyone.'
+                          : 'This will delete all messages with "$name".',
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('CANCEL',
+                            style: TextStyle(color: AppTheme.accentIndigo)),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          Navigator.pop(ctx);
+                          if (isGroup) {
+                            await _chatService.deleteGroup(id);
+                          } else {
+                            await _chatService.deleteChat(id);
+                          }
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('"$name" deleted'),
+                                backgroundColor: const Color(0xDD1a1a2e),
+                              ),
+                            );
+                          }
+                        },
+                        child: const Text('DELETE',
+                            style: TextStyle(color: Colors.redAccent)),
+                      ),
+                    ],
+                  ),
+                );
+              },
               onTap: () {
                 HapticFeedback.lightImpact();
                 Navigator.push(
@@ -369,7 +425,9 @@ class _ChatListTabState extends State<ChatListTab> {
                 );
               },
             ),
-          )
+          );
+
+          return tile
               .animate()
               .fadeIn(delay: (index * 80).ms, duration: 500.ms)
               .scale(begin: const Offset(0.9, 0.9), curve: Curves.easeOutBack);

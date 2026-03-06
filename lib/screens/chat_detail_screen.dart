@@ -18,12 +18,14 @@ import '../services/encryption_service.dart';
 import '../utils/image_helper.dart';
 import '../services/auth_service.dart';
 import '../models/app_user.dart';
+import '../services/location_service.dart';
 import '../utils/app_theme.dart';
 import 'user_profile_view_screen.dart';
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'group_info_screen.dart';
 import '../utils/file_helper.dart';
+import 'home_screen.dart';
 // import 'full_screen_image.dart'; // Already covered by image_helper.dart
 
 class ChatDetailScreen extends StatefulWidget {
@@ -525,7 +527,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
 
       // Remove from local cache
       final prefs = await SharedPreferences.getInstance();
-      final cacheKey = 'wallpaper_\${widget.receiverId}';
+      const cacheKey = 'wallpaper_\${widget.receiverId}';
       final localPath = prefs.getString(cacheKey);
 
       if (localPath != null) {
@@ -728,6 +730,84 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                     ),
                   ],
                 ),
+                if (!widget.isGroup)
+                  IconButton(
+                    icon: const Icon(Icons.share_location_rounded),
+                    onPressed: () async {
+                      HapticFeedback.mediumImpact();
+
+                      // Confirmation dialog
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          backgroundColor: const Color(0xFF1A1A2E),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20)),
+                          title: const Row(
+                            children: [
+                              Icon(Icons.share_location_rounded,
+                                  color: AppTheme.accentIndigo, size: 28),
+                              SizedBox(width: 10),
+                              Text('Live Location',
+                                  style: TextStyle(color: Colors.white)),
+                            ],
+                          ),
+                          content: Text(
+                            'Share your live location with ${widget.receiverName}?',
+                            style: const TextStyle(color: Colors.white70),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Cancel',
+                                  style:
+                                      TextStyle(color: AppTheme.accentIndigo)),
+                            ),
+                            ElevatedButton.icon(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor:
+                                    AppTheme.accentIndigo.withOpacity(0.3),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10)),
+                              ),
+                              icon: const Icon(Icons.send_rounded,
+                                  color: Colors.white, size: 16),
+                              label: const Text('Share',
+                                  style: TextStyle(color: Colors.white)),
+                            ),
+                          ],
+                        ),
+                      );
+
+                      if (confirmed != true) return;
+
+                      final locService = LocationService();
+                      final hasPermission =
+                          await locService.checkAndRequestPermission();
+                      if (!hasPermission) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Location permission needed'),
+                              backgroundColor: Color(0xDDff4757),
+                            ),
+                          );
+                        }
+                        return;
+                      }
+                      final sessionId = await locService
+                          .sendLocationRequest(widget.receiverId);
+                      // Send a location request message in chat
+                      final currentUserId =
+                          FirebaseAuth.instance.currentUser!.uid;
+                      await _chatService.sendLocationRequestMessage(
+                        widget.receiverId,
+                        currentUserId,
+                        sessionId,
+                      );
+                    },
+                  ),
                 IconButton(
                   icon: const Icon(Icons.more_vert_rounded),
                   onPressed: _openInfo,
@@ -798,9 +878,11 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                         final decryptedText =
                             EncryptionService.decryptText(message.text);
                         final isImage = message.type == MessageType.image;
+                        final isNewest =
+                            index == 0; // Newest message since reverse: true
 
                         return _buildChatBubble(
-                                isMe, decryptedText, isImage, message)
+                                isMe, decryptedText, isImage, message, isNewest)
                             .animate()
                             .fadeIn(duration: 400.ms)
                             .slideY(begin: 0.1, curve: Curves.easeOutCubic);
@@ -817,8 +899,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     );
   }
 
-  Widget _buildChatBubble(
-      bool isMe, String text, bool isImage, ChatMessage message) {
+  Widget _buildChatBubble(bool isMe, String text, bool isImage,
+      ChatMessage message, bool isNewest) {
     if (message.isDeleted && !message.deletedForEveryone) {
       return const SizedBox.shrink();
     }
@@ -924,6 +1006,24 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                                 _buildStandardImage(message, text)
                             else if (message.type == MessageType.file)
                               _buildFileBubble(message, text)
+                            else if (message.type ==
+                                MessageType.locationRequest)
+                              _buildLocationRequestCard(message, isMe)
+                            else if (isNewest && !isMe)
+                              TweenAnimationBuilder<int>(
+                                tween: IntTween(begin: 0, end: text.length),
+                                duration:
+                                    Duration(milliseconds: text.length * 30),
+                                builder: (context, value, child) {
+                                  return Text(
+                                    text.substring(0, value),
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 16,
+                                        height: 1.4),
+                                  );
+                                },
+                              )
                             else
                               Text(
                                 text,
@@ -1244,6 +1344,156 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildLocationRequestCard(ChatMessage message, bool isMe) {
+    final sessionId = message.text; // Session ID stored as text (not encrypted)
+    final locService = LocationService();
+
+    return StreamBuilder<DocumentSnapshot>(
+      stream: locService.getSessionStream(sessionId),
+      builder: (context, snapshot) {
+        String status = 'pending';
+        if (snapshot.hasData && snapshot.data!.exists) {
+          final data = snapshot.data!.data() as Map<String, dynamic>;
+          status = data['status'] ?? 'pending';
+        }
+
+        IconData icon;
+        Color iconColor;
+        String label;
+
+        switch (status) {
+          case 'active':
+            icon = Icons.share_location_rounded;
+            iconColor = Colors.greenAccent;
+            label = 'Location sharing active';
+            break;
+          case 'rejected':
+            icon = Icons.location_off_rounded;
+            iconColor = Colors.redAccent;
+            label = 'Location request declined';
+            break;
+          case 'ended':
+            icon = Icons.location_off_rounded;
+            iconColor = Colors.white38;
+            label = 'Location sharing ended';
+            break;
+          default:
+            icon = Icons.share_location_rounded;
+            iconColor = AppTheme.accentIndigo;
+            label = isMe ? 'Location request sent' : 'Wants to share location';
+        }
+
+        return Container(
+          width: 220,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.05),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: iconColor.withOpacity(0.3)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, color: iconColor, size: 28),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        color: iconColor,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              // Buttons based on status
+              if (status == 'pending' && !isMe)
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: () {
+                          HapticFeedback.mediumImpact();
+                          locService.respondToRequest(sessionId, true);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.greenAccent.withOpacity(0.2),
+                          foregroundColor: Colors.greenAccent,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8)),
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                        ),
+                        child: const Text('Accept',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 12)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: () {
+                          HapticFeedback.mediumImpact();
+                          locService.respondToRequest(sessionId, false);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.redAccent.withOpacity(0.2),
+                          foregroundColor: Colors.redAccent,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8)),
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                        ),
+                        child: const Text('Reject',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 12)),
+                      ),
+                    ),
+                  ],
+                )
+              else if (status == 'active')
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      HapticFeedback.mediumImpact();
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const HomeScreen(initialTab: 2),
+                        ),
+                        (route) => false,
+                      );
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.accentIndigo.withOpacity(0.3),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8)),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                    ),
+                    icon: const Icon(Icons.map_rounded, size: 18),
+                    label: const Text('View on Map',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 12)),
+                  ),
+                )
+              else if (status == 'pending' && isMe)
+                const Text('Waiting for response...',
+                    style: TextStyle(
+                        color: Colors.white38,
+                        fontSize: 11,
+                        fontStyle: FontStyle.italic)),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1604,7 +1854,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                             hintStyle: TextStyle(color: Colors.white),
                             border: InputBorder.none,
                             contentPadding:
-                                const EdgeInsets.symmetric(horizontal: 12),
+                                EdgeInsets.symmetric(horizontal: 12),
                           ),
                           onTap: () {
                             if (_showEmojiPicker) {
