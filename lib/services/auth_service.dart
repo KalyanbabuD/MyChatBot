@@ -44,9 +44,18 @@ class AuthService {
         }
       }
       return result;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'weak-password') {
+        throw 'The password provided is too weak.';
+      } else if (e.code == 'email-already-in-use') {
+        throw 'An account already exists for that email.';
+      } else if (e.code == 'invalid-email') {
+        throw 'Please enter a valid email address.';
+      }
+      throw e.message ?? 'An unknown error occurred.';
     } catch (e) {
       debugPrint("SignUp Error: $e");
-      return null;
+      throw 'An error occurred during sign up.';
     }
   }
 
@@ -66,9 +75,20 @@ class AuthService {
         }, SetOptions(merge: true));
       }
       return result;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'user-not-found' ||
+          e.code == 'invalid-email' ||
+          e.code == 'invalid-credential') {
+        throw 'No user found for that email, or incorrect password.';
+      } else if (e.code == 'wrong-password') {
+        throw 'Wrong password provided for that user.';
+      } else if (e.code == 'user-disabled') {
+        throw 'This user account has been disabled.';
+      }
+      throw e.message ?? 'An unknown error occurred.';
     } catch (e) {
       debugPrint("SignIn Error: $e");
-      return null;
+      throw 'An error occurred during sign in.';
     }
   }
 
@@ -76,6 +96,23 @@ class AuthService {
   Future<void> signOut() async {
     await _googleSignIn.signOut();
     return await _auth.signOut();
+  }
+
+  // Password Reset
+  Future<void> resetPassword(String email) async {
+    try {
+      await _auth.sendPasswordResetEmail(email: email);
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'user-not-found') {
+        throw 'No user found with this email.';
+      } else if (e.code == 'invalid-email') {
+        throw 'Please enter a valid email address.';
+      }
+      throw e.message ?? 'Failed to send password reset email.';
+    } catch (e) {
+      debugPrint("ResetPassword Error: $e");
+      throw 'An error occurred while resetting password.';
+    }
   }
 
   // Sign in with Google

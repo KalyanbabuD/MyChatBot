@@ -18,6 +18,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _authService = AuthService();
   bool _isLogin = true;
   bool _isLoading = false;
+  bool _isObscure = true;
 
   void _submit() async {
     final email = _emailController.text.trim();
@@ -61,8 +62,102 @@ class _AuthScreenState extends State<AuthScreen> {
         SnackBar(content: Text('Google Sign-In failed: ${e.toString()}')),
       );
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  void _resetPassword() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter your email address first')),
+      );
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Reset Password', style: TextStyle(color: Colors.white)),
+        content: Text(
+          'Send a password reset link to $email?',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel', style: TextStyle(color: AppTheme.accentIndigo)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.accentIndigo.withOpacity(0.3),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            child: const Text('Send Link', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    setState(() => _isLoading = true);
+    try {
+      await _authService.resetPassword(email);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Password reset link sent! Check your inbox.'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: const Color(0xDDff4757),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Widget _buildDialogTextField({
+    required TextEditingController controller,
+    required String label,
+    required bool obscure,
+    required VoidCallback onVisibilityToggle,
+  }) {
+    return TextField(
+      controller: controller,
+      obscureText: obscure,
+      style: const TextStyle(color: Colors.white, fontSize: 14),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle:
+            TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 12),
+        filled: true,
+        fillColor: Colors.white.withOpacity(0.05),
+        isDense: true,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+        suffixIcon: IconButton(
+          icon: Icon(
+            obscure ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+            color: Colors.white.withOpacity(0.4),
+            size: 18,
+          ),
+          onPressed: onVisibilityToggle,
+        ),
+      ),
+    );
   }
 
   @override
@@ -132,14 +227,30 @@ class _AuthScreenState extends State<AuthScreen> {
                             controller: _passwordController,
                             label: 'Password',
                             icon: Icons.lock_outline_rounded,
-                            obscure: true,
+                            obscure: _isObscure,
+                            isPassword: true,
                           ),
                           const SizedBox(height: 32),
 
                           // Gradient Button
                           _buildSubmitButton(),
 
-                          const SizedBox(height: 16),
+                          if (_isLogin)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: _isLoading ? null : _resetPassword,
+                                child: const Text(
+                                  'Forgot Password?',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            const SizedBox(height: 16),
 
                           TextButton(
                             onPressed: () {
@@ -204,6 +315,7 @@ class _AuthScreenState extends State<AuthScreen> {
     required String label,
     required IconData icon,
     bool obscure = false,
+    bool isPassword = false,
   }) {
     return TextField(
       controller: controller,
@@ -225,6 +337,20 @@ class _AuthScreenState extends State<AuthScreen> {
           borderSide: BorderSide(
               color: AppTheme.accentIndigo.withOpacity(0.4), width: 1.5),
         ),
+        suffixIcon: isPassword
+            ? IconButton(
+                icon: Icon(
+                  obscure
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  color: Colors.white.withOpacity(0.4),
+                  size: 20,
+                ),
+                onPressed: () {
+                  setState(() => _isObscure = !_isObscure);
+                },
+              )
+            : null,
       ),
     );
   }
