@@ -12,6 +12,8 @@ import 'screens/chat_detail_screen.dart';
 import 'screens/splash_screen.dart';
 
 import 'utils/app_theme.dart';
+import 'services/library_db_service.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -21,6 +23,16 @@ Future<void> main() async {
   // Initialize Firebase
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  // Initialize Library DB (Hive)
+  await LibraryDbService().init();
+
+  // Initialize Background Audio for Notifications
+  await JustAudioBackground.init(
+    androidNotificationChannelId: 'com.example.chatbot.channel.audio',
+    androidNotificationChannelName: 'Music Playback',
+    androidNotificationOngoing: true,
   );
 
   // Register background message handler

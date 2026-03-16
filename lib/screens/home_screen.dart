@@ -13,6 +13,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../utils/app_theme.dart';
 
+import 'music/music_home_screen.dart';
+import 'music/mini_player.dart';
+
 class HomeScreen extends StatefulWidget {
   final int initialTab;
   const HomeScreen({super.key, this.initialTab = 0});
@@ -93,6 +96,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
               ),
+              // Persistent Mini Player
+              const Positioned(
+                left: 12,
+                right: 12,
+                bottom: 110,
+                child: FloatingMusicPlayer(),
+              ),
+              
               Positioned(
                 left: 20,
                 right: 20,
@@ -105,6 +116,17 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
+          floatingActionButton: FloatingActionButton(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const MusicHomeScreen()),
+              );
+            },
+            backgroundColor: AppTheme.accentIndigo,
+            child: const Icon(Icons.music_note, color: Colors.white),
+          ),
+          floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
         ));
   }
 
