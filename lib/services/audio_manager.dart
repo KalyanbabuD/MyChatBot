@@ -1,5 +1,4 @@
 import 'package:just_audio/just_audio.dart';
-import 'package:youtube_explode_dart/youtube_explode_dart.dart' show StreamInfo, AudioStreamInfo;
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:flutter/material.dart';
 import '../models/song_model.dart';
@@ -17,6 +16,7 @@ class AudioManager {
   // State Notifiers
   final ValueNotifier<SongModel?> currentSongNotifier = ValueNotifier<SongModel?>(null);
   final ValueNotifier<bool> isPlayingNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> isLoadingNotifier = ValueNotifier<bool>(false);
   
   // Playlist Management
   List<SongModel> currentQueue = [];
@@ -44,6 +44,8 @@ class AudioManager {
   void _initStreams() {
     audioPlayer.playerStateStream.listen((state) {
       isPlayingNotifier.value = state.playing;
+      isLoadingNotifier.value = state.processingState == ProcessingState.buffering || 
+                               state.processingState == ProcessingState.loading;
       if (state.processingState == ProcessingState.completed) {
         playNext();
       }
@@ -77,6 +79,7 @@ class AudioManager {
     }
     
     currentSongNotifier.value = song;
+    isLoadingNotifier.value = true;
     final List<SongModel> downloads = LibraryDbService().getDownloads();
 
     try {

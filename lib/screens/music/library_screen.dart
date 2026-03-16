@@ -5,6 +5,7 @@ import '../../models/song_model.dart';
 import '../../utils/app_theme.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'mini_player.dart';
+import 'full_player_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -31,6 +32,10 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
 
   void _playSong(SongModel song, List<SongModel> queue) {
     AudioManager().playSong(song, queue: queue);
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const FullPlayerScreen()),
+    );
   }
 
   @override
@@ -64,7 +69,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
             ],
           ),
           const Positioned(
-            bottom: 20, 
+            bottom: 30, 
             left: 12, 
             right: 12, 
             child: FloatingMusicPlayer()
@@ -180,7 +185,46 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
       trailing: IconButton(
         icon: const Icon(Icons.more_vert, color: Colors.white70),
         onPressed: () {
-          // Bottom sheet for remove
+          showModalBottomSheet(
+            context: context,
+            backgroundColor: const Color(0xFF1E1E2C),
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+            ),
+            builder: (context) {
+              return SafeArea(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.favorite_border, color: Colors.white),
+                      title: const Text('Add to Favorites', style: TextStyle(color: Colors.white)),
+                      onTap: () {
+                        _dbService.toggleFavorite(song);
+                        Navigator.pop(context);
+                      },
+                    ),
+                    if (isDownloaded)
+                      ListTile(
+                        leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                        title: const Text('Delete Download', style: TextStyle(color: Colors.redAccent)),
+                        onTap: () async {
+                          await _dbService.removeDownload(song.id);
+                          if (mounted) {
+                            setState(() {}); // Refresh list
+                            Navigator.pop(context);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Download deleted')),
+                            );
+                          }
+                        },
+                      ),
+                    const SizedBox(height: 10),
+                  ],
+                ),
+              );
+            },
+          );
         },
       ),
       onTap: () => _playSong(song, queue),

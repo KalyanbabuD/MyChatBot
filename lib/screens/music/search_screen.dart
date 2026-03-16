@@ -5,6 +5,7 @@ import '../../models/song_model.dart';
 import '../../utils/app_theme.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'mini_player.dart';
+import 'full_player_screen.dart';
 import 'dart:async';
 
 class SearchScreen extends StatefulWidget {
@@ -146,13 +147,19 @@ class _SearchScreenState extends State<SearchScreen> {
                           onTap: () {
                             // Play song and replace queue with current search results starting from index
                             AudioManager().playSong(song, queue: _searchResults);
+                            if (mounted) {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => const FullPlayerScreen()),
+                              );
+                            }
                           },
                         );
                       },
                     ),
           // Persistent Mini Player
           const Positioned(
-            bottom: 20, 
+            bottom: 30, 
             left: 12, 
             right: 12, 
             child: FloatingMusicPlayer()

@@ -165,36 +165,49 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                       onPressed: () => _audioManager.playPrevious(),
                     ),
                     ValueListenableBuilder<bool>(
-                      valueListenable: _audioManager.isPlayingNotifier,
-                      builder: (context, isPlaying, _) {
-                        return GestureDetector(
-                          onTap: () {
-                            if (isPlaying) {
-                              _audioManager.pause();
-                            } else {
-                              _audioManager.resume();
-                            }
+                      valueListenable: _audioManager.isLoadingNotifier,
+                      builder: (context, isLoading, _) {
+                        return ValueListenableBuilder<bool>(
+                          valueListenable: _audioManager.isPlayingNotifier,
+                          builder: (context, isPlaying, _) {
+                            return GestureDetector(
+                              onTap: () {
+                                if (isPlaying) {
+                                  _audioManager.pause();
+                                } else {
+                                  _audioManager.resume();
+                                }
+                              },
+                              child: Container(
+                                height: 70,
+                                width: 70,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: AppTheme.accentIndigo,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: AppTheme.accentIndigo.withOpacity(0.4),
+                                      blurRadius: 15,
+                                      offset: const Offset(0, 5),
+                                    )
+                                  ],
+                                ),
+                                child: isLoading 
+                                  ? const Center(
+                                      child: SizedBox(
+                                        width: 30,
+                                        height: 30,
+                                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
+                                      ),
+                                    )
+                                  : Icon(
+                                      isPlaying ? Icons.pause : Icons.play_arrow,
+                                      color: Colors.white,
+                                      size: 38,
+                                    ),
+                              ),
+                            );
                           },
-                          child: Container(
-                            height: 70,
-                            width: 70,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: AppTheme.accentIndigo,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppTheme.accentIndigo.withOpacity(0.4),
-                                  blurRadius: 15,
-                                  offset: const Offset(0, 5),
-                                )
-                              ],
-                            ),
-                            child: Icon(
-                              isPlaying ? Icons.pause : Icons.play_arrow,
-                              color: Colors.white,
-                              size: 38,
-                            ),
-                          ),
                         );
                       },
                     ),

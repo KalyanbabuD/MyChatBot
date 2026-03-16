@@ -1,4 +1,5 @@
 import 'package:hive_flutter/hive_flutter.dart';
+import 'dart:io';
 import 'package:uuid/uuid.dart';
 import '../models/song_model.dart'; // Ensure correct path based on your folder structure
 
@@ -67,6 +68,18 @@ class LibraryDbService {
   }
 
   Future<void> removeDownload(String songId) async {
+    // Also try to delete the physical file
+    final data = _downloadsBox.get(songId);
+    if (data != null && data is Map) {
+      final path = data['localPath'];
+      if (path != null) {
+        final file = File(path);
+        if (await file.exists()) {
+          await file.delete();
+          print("Deleted local file: $path");
+        }
+      }
+    }
     await _downloadsBox.delete(songId);
   }
 

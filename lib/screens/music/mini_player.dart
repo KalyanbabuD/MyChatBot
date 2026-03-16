@@ -82,20 +82,35 @@ class FloatingMusicPlayer extends StatelessWidget {
                     ),
                   ),
                   ValueListenableBuilder<bool>(
-                    valueListenable: AudioManager().isPlayingNotifier,
-                    builder: (context, isPlaying, _) {
-                      return IconButton(
-                        icon: Icon(
-                          isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
-                          color: Colors.white,
-                          size: 36,
-                        ),
-                        onPressed: () {
-                          if (isPlaying) {
-                            AudioManager().pause();
-                          } else {
-                            AudioManager().resume();
-                          }
+                    valueListenable: AudioManager().isLoadingNotifier,
+                    builder: (context, isLoading, _) {
+                      if (isLoading) {
+                        return const Padding(
+                          padding: EdgeInsets.all(8.0),
+                          child: SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          ),
+                        );
+                      }
+                      return ValueListenableBuilder<bool>(
+                        valueListenable: AudioManager().isPlayingNotifier,
+                        builder: (context, isPlaying, _) {
+                          return IconButton(
+                            icon: Icon(
+                              isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
+                              color: Colors.white,
+                              size: 36,
+                            ),
+                            onPressed: () {
+                              if (isPlaying) {
+                                AudioManager().pause();
+                              } else {
+                                AudioManager().resume();
+                              }
+                            },
+                          );
                         },
                       );
                     },

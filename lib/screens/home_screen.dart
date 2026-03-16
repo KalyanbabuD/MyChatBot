@@ -14,7 +14,6 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../utils/app_theme.dart';
 
 import 'music/music_home_screen.dart';
-import 'music/mini_player.dart';
 
 class HomeScreen extends StatefulWidget {
   final int initialTab;
@@ -31,6 +30,10 @@ class _HomeScreenState extends State<HomeScreen> {
   final AuthService _authService = AuthService();
   final AIService _aiService = AIService();
   int _selectedFilterIndex = 0;
+
+  // Movable FAB Position
+  Offset _fabPosition = const Offset(0, 0);
+  bool _isFabInitialized = false;
   final List<String> _filters = [
     'All',
     'Favorites',
@@ -75,35 +78,70 @@ class _HomeScreenState extends State<HomeScreen> {
           body: Stack(
             children: [
               AppTheme.meshBackground(),
-              SafeArea(
-                bottom: false,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildHeader(),
-                    Expanded(
-                      child: PageView(
-                        controller: _pageController,
-                        onPageChanged: _onPageChanged,
-                        physics: const NeverScrollableScrollPhysics(),
-                        children: [
-                          _buildChatsTab(),
-                          const AIChatTab(),
-                          const LiveMapScreen(),
-                        ],
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  if (!_isFabInitialized) {
+                    _fabPosition = Offset(
+                        constraints.maxWidth - 80, constraints.maxHeight - 180);
+                    _isFabInitialized = true;
+                  }
+                  return Stack(
+                    children: [
+                      SafeArea(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildHeader(),
+                            Expanded(
+                              child: PageView(
+                                controller: _pageController,
+                                onPageChanged: _onPageChanged,
+                                physics: const NeverScrollableScrollPhysics(),
+                                children: [
+                                  _buildChatsTab(),
+                                  const AIChatTab(),
+                                  const LiveMapScreen(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                      // Movable FAB
+                      Positioned(
+                        left: _fabPosition.dx,
+                        top: _fabPosition.dy,
+                        child: GestureDetector(
+                          onPanUpdate: (details) {
+                            setState(() {
+                              _fabPosition += details.delta;
+
+                              // Keep inside screen bounds
+                              double x = _fabPosition.dx
+                                  .clamp(20.0, constraints.maxWidth - 70.0);
+                              double y = _fabPosition.dy
+                                  .clamp(100.0, constraints.maxHeight - 160.0);
+                              _fabPosition = Offset(x, y);
+                            });
+                          },
+                          child: FloatingActionButton(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (_) => const MusicHomeScreen()),
+                              );
+                            },
+                            backgroundColor: AppTheme.accentIndigo,
+                            child: const Icon(Icons.music_note,
+                                color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
-              // Persistent Mini Player
-              const Positioned(
-                left: 12,
-                right: 12,
-                bottom: 110,
-                child: FloatingMusicPlayer(),
-              ),
-              
               Positioned(
                 left: 20,
                 right: 20,
@@ -116,17 +154,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
-          floatingActionButton: FloatingActionButton(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const MusicHomeScreen()),
-              );
-            },
-            backgroundColor: AppTheme.accentIndigo,
-            child: const Icon(Icons.music_note, color: Colors.white),
-          ),
-          floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
         ));
   }
 
@@ -367,8 +394,10 @@ class _HomeScreenState extends State<HomeScreen> {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    AppTheme.accentIndigo.withOpacity(0.4),
-                    AppTheme.accentCyan.withOpacity(0.2),
+                    AppTheme.accentIndigo
+                        .withOpacity(_currentIndex != 2 ? 0.4 : 1),
+                    AppTheme.accentCyan
+                        .withOpacity(_currentIndex != 2 ? 0.2 : 1),
                   ],
                 ),
                 borderRadius: BorderRadius.circular(20),
@@ -405,10 +434,12 @@ class _HomeScreenState extends State<HomeScreen> {
       onTap: () => _onNavTap(index),
       behavior: HitTestBehavior.opaque,
       child: Container(
-        width: MediaQuery.of(context).size.width * 0.25,
+        width: MediaQuery.of(context).size.width * 0.1,
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
               isSelected ? activeIcon : icon,
@@ -419,8 +450,8 @@ class _HomeScreenState extends State<HomeScreen> {
             if (isSelected)
               Text(
                 label,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: index == 2 ? Colors.white : Colors.white,
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.5,

@@ -7,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'search_screen.dart';
 import 'library_screen.dart';
 import 'mini_player.dart';
+import 'full_player_screen.dart';
 
 class MusicHomeScreen extends StatefulWidget {
   const MusicHomeScreen({super.key});
@@ -25,13 +26,13 @@ class _MusicHomeScreenState extends State<MusicHomeScreen> {
 
   // Static Categories
   final List<Map<String, String>> _categories = [
-    {'title': 'Trending', 'query': 'Latest Trending Songs 2024', 'color': '0xFF3E4E88'},
-    {'title': 'Tollywood', 'query': 'Latest Telugu Songs 2024', 'color': '0xFFE94560'},
-    {'title': 'Bollywood', 'query': 'Latest Hindi Songs 2024', 'color': '0xFFF39C12'},
+    {'title': 'Trending', 'query': 'Latest Trending Songs ${DateTime.now().year}', 'color': '0xFF3E4E88'},
+    {'title': 'Tollywood', 'query': 'Latest Telugu Songs ${DateTime.now().year}', 'color': '0xFFE94560'},
+    {'title': 'Bollywood', 'query': 'Latest Hindi Songs ${DateTime.now().year}', 'color': '0xFFF39C12'},
     {'title': 'Lofi Beats', 'query': 'Lofi Hip Hop Radio', 'color': '0xFF27AE60'},
     {'title': 'Top 50 India', 'query': 'Top 50 Songs India', 'color': '0xFF8E44AD'},
     {'title': 'Romantic', 'query': 'Romantic Hits Telugu Hindi', 'color': '0xFFD35400'},
-    {'title': 'Party Mix', 'query': 'Party Mashup 2024', 'color': '0xFF2C3E50'},
+    {'title': 'Party Mix', 'query': 'Party Mashup ${DateTime.now().year}', 'color': '0xFF2C3E50'},
     {'title': 'Devotional', 'query': 'Peaceful Devotional Songs', 'color': '0xFF16A085'},
   ];
 
@@ -55,6 +56,12 @@ class _MusicHomeScreenState extends State<MusicHomeScreen> {
 
   void _playSong(SongModel song, List<SongModel> queue) async {
     await AudioManager().playSong(song, queue: queue);
+    if (mounted) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const FullPlayerScreen()),
+      );
+    }
   }
 
   @override
@@ -95,7 +102,7 @@ class _MusicHomeScreenState extends State<MusicHomeScreen> {
           const Positioned(
             left: 12,
             right: 12,
-            bottom: 20,
+            bottom: 30,
             child: FloatingMusicPlayer(),
           ),
         ],
@@ -110,6 +117,7 @@ class _MusicHomeScreenState extends State<MusicHomeScreen> {
       elevation: 0,
       automaticallyImplyLeading: true,
       actions: [
+        /*
         IconButton(
           icon: const Icon(Icons.info_outline, color: Colors.greenAccent),
           tooltip: 'Diagnose Network',
@@ -125,6 +133,7 @@ class _MusicHomeScreenState extends State<MusicHomeScreen> {
           tooltip: 'Test Audio Engine',
           onPressed: () => AudioManager().playStaticTest(),
         ),
+        */
         IconButton(
           icon: const Icon(Icons.search, color: Colors.white),
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())),
