@@ -1,20 +1,26 @@
+cat << 'EOF' > .github/workflows/flutter-ci.yml
 name: Flutter CI
 
 on:
-push:
-branches: [ "main" ]
-pull_request:
-branches: [ "main" ]
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
 
 jobs:
-analyze-and-test:
-runs-on: ubuntu-latest
-steps:
-  - uses: actions/checkout@v4
-  - uses: subosito/flutter-action@v2
-    with:
-      channel: 'stable'
-      cache: true
-  - run: flutter pub get
-  - run: flutter analyze
-  - run: flutter test
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+EOF
+
+git add .github/workflows/flutter-ci.yml
+git commit -m "Fix YAML indentation in flutter-ci.yml"
+git push
